@@ -1,0 +1,12 @@
+pandas
+numpy
+spacy
+keybert
+scikit-learn
+transformers
+torch
+streamlit
+anthropic
+matplotlib
+tqdm
+python-dotenv
