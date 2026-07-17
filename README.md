@@ -79,6 +79,57 @@ This is a deliberately scoped prototype covering **3-5 book titles**, by design 
   - `feature/llm-report`
   - `feature/streamlit-app`
 
-## Shared data schema (placeholder)
+## Shared data schema (proposed — confirm with the team before building on it)
 
-The exact column structure for aspect/sentiment/entity outputs (e.g. column names, ID conventions, how per-aspect sentiment is represented) **must be agreed by the team before pipeline code is finalised**, so that all four people's outputs are compatible with each other and with the final report/Streamlit stages. This section should be filled in with the agreed schema once discussed.
+Based on the actual raw files in `data/raw/`:
+
+- `Books_rating.csv`: `Id, Title, Price, User_id, profileName, review/helpfulness, review/score, review/time, review/summary, review/text`
+- `books_data.csv`: `Title, description, authors, image, previewLink, publisher, publishedDate, infoLink, categories, ratingsCount`
+
+**Important:** `Id` in `Books_rating.csv` is the *book's* identifier (ISBN/ASIN), not a review ID — it repeats across every review of the same title. `books_data.csv` has no `Id` column at all, only `Title`, so book-level metadata can only be joined by exact title match. That's acceptable once we're down to 3-5 selected titles, but is a known weak point (different editions can share a title).
+
+### Key convention
+
+Every output table below carries `book_id` and `review_id` so all four pipeline stages can be joined back together:
+
+- `book_id` — the `Id` value from `Books_rating.csv` (rename on load). Stable, unique per title.
+- `review_id` — not present in the raw data; generate one deterministically when loading (e.g. row index, or a hash of `User_id + Id + review/time`) in `data_prep.py`, and reuse it everywhere downstream.
+
+### `data/processed/reviews_selected.csv` (output of `data_prep.py`)
+
+| column | source | notes |
+|---|---|---|
+| `book_id` | `Id` | |
+| `review_id` | generated | stable id assigned once, reused downstream |
+| `title` | `Title` | |
+| `authors` | `books_data.csv: authors` | joined on title |
+| `categories` | `books_data.csv: categories` | joined on title |
+| `publisher` | `books_data.csv: publisher` | joined on title |
+| `published_date` | `books_data.csv: publishedDate` | |
+| `user_id` | `User_id` | |
+| `profile_name` | `profileName` | |
+| `rating` | `review/score` | float, 1-5 |
+| `helpfulness_num` / `helpfulness_denom` | `review/helpfulness` split on `/` | e.g. `"7/7"` → `7, 7` |
+| `review_time` | `review/time` | convert unix timestamp → datetime |
+| `review_summary` | `review/summary` | |
+| `review_text` | `review/text` | |
+
+### `data/processed/book_stats.csv` (title-selection working table)
+
+| column | notes |
+|---|---|
+| `book_id` | |
+| `title` | |
+| `review_count` | reviews per book |
+| `rating_mean` | |
+| `rating_std` | polarisation signal used for title selection |
+
+### Pipeline stage outputs (must all key on `book_id` + `review_id`)
+
+- **`ner.py` → entities**: `book_id, review_id, entity_text, entity_type, start_char, end_char`
+- **`keyword_extraction.py` → keywords**: `book_id, review_id, keyword, score, rank`
+- **Rule-based aspect tagging → aspects**: `book_id, review_id, sentence_text, aspect` — agree a fixed aspect vocabulary up front, e.g. `plot, characters, writing_style, pacing, value_price, physical_quality, other`
+- **`sentiment.py` → sentiment**: `book_id, review_id, aspect, sentiment_label (positive/negative/neutral), sentiment_score` — use `aspect = "overall"` for whole-review sentiment so the same table covers both cases
+- **`llm_report.py` input**: aggregates the above per `book_id` (top keywords, dominant entities, sentiment by aspect) into the context passed to the LLM
+
+This is a starting proposal, not a final decision — the team should confirm the aspect vocabulary and sentiment scale (e.g. -1..1 vs 0..1) together before writing pipeline code against it.
