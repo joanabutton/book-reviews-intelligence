@@ -10,3 +10,4 @@ anthropic
 matplotlib
 tqdm
 python-dotenv
+nltk
