@@ -42,7 +42,7 @@ The first is not cosmetic. Our aspect-tagging design keys on `sentence_text`, so
 
 ## What we built
 
-**`src/text_processing.py` (Stage 2)** — the guide's exact chain: cleaning → sentence splitting → tokenization → normalization.
+**`src/text_processing.py` (Stage 2)** — all four steps of the guide's chain: cleaning, sentence splitting, tokenization, normalization. Implemented as a branch rather than a straight line; see "How our pipeline differs from the taught diagram" below for exactly how and why.
 
 Two output columns, not one, because the two consumers need opposite things — which is the guide's own point that processing steps depend on the use case (its example: don't strip emojis before sentiment analysis):
 
@@ -52,6 +52,53 @@ Two output columns, not one, because the two consumers need opposite things — 
 Aggressive normalization *degrades* transformers (pretrained on natural text, own subword tokenizer), but TF-IDF needs it or `Book`/`book`/`books` become three features. Lemmatization over stemming follows the guide's own argument that a lemma is always a real word where a stem may not be (`happy` → `happi`); the Snowball stemmer is kept behind a flag so both can be shown.
 
 **Bug caught during implementation:** the `contractions` library also expands texting slang (`u` → `you`), which turned `U.S.A.` into `YOU.S.A.`. 11% of reviews contain dotted acronyms, and the authors of these six books are **J.R.R. Tolkien, C.S. Lewis and G.R.R. Martin** — precisely the entities `ner.py` is meant to extract. `_protect_acronyms()` masks them before expansion and restores them after.
+
+## How our pipeline differs from the taught diagram (and why we left it that way)
+
+The Text Processing study guide presents the stage as a single straight line:
+
+> **Raw text → Text Cleaning → Sentence Splitting → Tokenization → Normalization → Pre-Processed text**
+
+All four steps exist in `src/text_processing.py`. Two things about *how* differ from the diagram, and both are deliberate. Stating them plainly is better than letting someone find them.
+
+### Difference 1 — the pipeline branches after cleaning
+
+The taught diagram is linear: each step feeds the next. Ours forks:
+
+```
+                          ┌─→ normalize ──→ review_text_normalized  →  TF-IDF (representation.py)
+raw → clean_text() ───────┤
+                          └─→ split ──────→ sentences.csv           →  aspect tagging → sentiment
+```
+
+**Why.** The two consumers need opposite things from the same text. Transformers (sentiment), spaCy (NER) and KeyBERT are pretrained on natural language and carry their own subword tokenizers; lowercasing, stripping stopwords and lemmatizing *degrades* them. TF-IDF needs exactly that treatment, or `Book`, `book` and `books` become three separate features. A single linear chain ending in one normalized column would have to pick one consumer and damage the other.
+
+This follows the guide's own instruction rather than contradicting it: *"the steps of processing the textual data depend on the use cases"* — its example being that you should not strip emojis before sentiment analysis, because they carry the sentiment. Our case is the same principle applied harder.
+
+Because neither branch feeds the other, the order between them has no effect on output. The code currently runs cleaning → normalization → splitting; running splitting first would produce byte-identical results.
+
+### Difference 2 — tokenization is inside spaCy, not a visible standalone step
+
+`tokenize()` exists and uses the spaCy tokenizer, but the default normalization path does not call it. `normalize_series()` makes a single `nlp.pipe()` pass that tokenizes, tags, lemmatizes and filters together. Tokenization genuinely happens — it is simply not a line you can point at in the call stack. The standalone `tokenize()` runs only when `use_stemmer=True`, which is off by default.
+
+**We considered restructuring so `tokenize()` sat in the main path, and rejected it.** Lemmatization needs part-of-speech tags to be correct (the guide's own example, `better` → `good`, only works if the word is known to be an adjective). `tokenize()` returns plain strings, which carry no tags. Routing normalization through it would mean either:
+
+- tokenize to strings, discard the linguistic annotation, then run spaCy a second time to recover it — roughly double the runtime for byte-identical output; or
+- redefine `tokenize()` to return spaCy tokens, making it a thin wrapper that exists only so a correctly-named function appears in the call stack.
+
+Both make the code slower or emptier purely to match the shape of a diagram. A redundant second pass is harder to defend than an honest explanation of where tokenization happens.
+
+There was also a concrete risk at the time of the decision: altering normalization changes `review_text_normalized`, which invalidates the TF-IDF results; altering the split changes `sentences.csv`, which would have invalidated a sentiment run then 70 minutes in. Cosmetic restructuring is not worth that.
+
+### What we did instead
+
+- Documented the branch here and in the module docstring, so the mapping to the four taught steps is explicit.
+- Kept all four steps genuinely present and named in the code.
+- Plan to demonstrate tokenization visibly in the notebook/slides — tokenize one real review, print the tokens, show them becoming lemmas. That shows understanding of the step better than a redundant function call, and costs nothing in the pipeline.
+
+**Verdict:** all four taught steps are implemented. The structure is a branch, not a line, for a reason the guide itself supplies. This is a design decision, not a gap.
+
+## Other stages built
 
 **`src/representation.py` (Stage 3)** — TF-IDF document-term matrix, one document per book (6 documents). Not a box-tick: it is a real keyword baseline to set against KeyBERT's embedding-based output over the same six books, making the lecture's Bag-of-Words → Word Embeddings arc concrete on our own data. Unigrams + bigrams, per the guide's `"not good"` motivation.
 

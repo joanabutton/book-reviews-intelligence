@@ -47,3 +47,6 @@ data/raw/*
 
 # Streamlit
 .streamlit/
+
+# Claude Code local tool permissions — per-machine, not project config
+.claude/
