@@ -4,25 +4,42 @@
 
 `src/sentiment.py` implements the aspect tagging + sentiment track of the NLP pipeline:
 
-1. **Rule-based aspect tagging** — splits each review into sentences and tags every sentence against a fixed aspect vocabulary (`plot`, `characters`, `writing_style`, `pacing`, `value_price`, `physical_quality`, `other`) using a keyword lexicon.
+1. **Rule-based aspect tagging** — tags every sentence against a fixed aspect vocabulary (`plot`, `characters`, `writing_style`, `pacing`, `value_price`, `physical_quality`, `other`) using a keyword lexicon. Sentences come from `data/processed/sentences.csv` (Stage 2), not from re-splitting raw text.
 2. **Transformer sentiment scoring** — runs `cardiffnlp/twitter-roberta-base-sentiment-latest` over every aspect-tagged sentence, plus one extra "overall" pass per full review.
 
-## What I did
+This is Stage 5 (NLP Tasks) of the taught workflow, using the Stage 4 (Neural NLP) transformer model.
 
-Ran the pipeline against `data/processed/reviews_selected.csv`, producing two output files in `data/processed/`:
+## Outputs
+
+Both written to `data/processed/`:
 
 - `sentence_aspects.csv` — every review sentence tagged with the aspect(s) it discusses
 - `sentiment_scores.csv` — sentiment (positive/neutral/negative + confidence) for every tagged sentence, plus one overall sentiment score per full review
 
-This confirms the pipeline runs end-to-end on real project data, not just placeholder rows.
-
 ## How to run it
 
 ```bash
-python src/sentiment.py --input data/processed/reviews_selected.csv --output-dir data/processed
+python src/sentiment.py                 # uses the default paths below
+python src/sentiment.py --limit 200     # quick smoke test on 200 reviews
 ```
 
-First run downloads the sentiment model (~500MB) once; it caches locally after that. Runtime after that scales with the number of sentences in the input file.
+Defaults: `--input data/processed/reviews_selected.csv`, `--sentences data/processed/sentences.csv`, `--output-dir data/processed`.
+
+First run downloads the sentiment model (~500 MB) once, then caches. After that, the full 6-title dataset takes roughly 1–1.5 hours on CPU.
+
+**Run `python src/text_processing.py` first** if `sentences.csv` does not exist — this module consumes it rather than splitting sentences itself.
+
+## Corrections made after the first run
+
+The original run was executed against an older `reviews_selected.csv` that predated the curated-title work, so it scored the five *rejected* political-polemic titles rather than the six fantasy titles. Three code issues were also fixed (see PR #4):
+
+| Issue | Effect | Fix |
+|---|---|---|
+| `text[:512]` truncated **characters**, not tokens | 55% of reviews were cut mid-way (median 485 chars lost); ~half of positive reviews misread as negative | `truncation=True, max_length=512` — let the tokenizer decide |
+| Sentences re-split from raw `review_text` with NLTK | 13.6% of "sentences" were two merged sentences with two different aspects | Consume Stage 2's `sentences.csv`, where boundaries are already repaired |
+| Scored one row at a time via `iterrows()` | Hours of runtime on the larger corrected dataset | Batched at 32 per forward pass |
+
+The aspect lexicon itself was not changed.
 
 ## Output schemas
 
