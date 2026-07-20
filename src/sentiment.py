@@ -21,6 +21,7 @@ removes the defect and avoids splitting the same text twice.
 """
 
 import re
+import time
 
 import pandas as pd
 from transformers import pipeline
@@ -37,6 +38,10 @@ MAX_TOKENS = 512
 # Sentences per forward pass. Scoring ~71k sentences one row at a time via
 # DataFrame.iterrows() takes hours on CPU; batching brings it to minutes.
 BATCH_SIZE = 32
+
+# How often to report progress, in texts. Small enough to give an early
+# throughput estimate on a multi-hour run, large enough not to spam the log.
+CHUNK_SIZE = 2000
 
 # Fixed aspect vocabulary from the project README. Tune these keyword lists
 # against real data — this is a reasonable first pass, not final.
@@ -62,20 +67,42 @@ def _get_pipe():
     return _sentiment_pipe
 
 
-def _score_texts(texts: list[str]) -> list[dict]:
+def _score_texts(texts: list[str], label: str = "scoring") -> list[dict]:
     """
     Score a list of texts in batches, letting the tokenizer truncate.
 
     Shared by both scoring functions so the truncation and batching rules
     are defined once.
+
+    Reports progress every CHUNK_SIZE texts with flush=True. This matters:
+    a full run takes hours, and Python buffers stdout when the output is
+    piped or redirected -- so without an explicit flush the job looks
+    identical to a hung process for its entire duration. The first run of
+    this module was a black box for three hours for exactly that reason.
     """
     pipe = _get_pipe()
-    return pipe(
-        [str(t) for t in texts],
-        truncation=True,
-        max_length=MAX_TOKENS,
-        batch_size=BATCH_SIZE,
-    )
+    texts = [str(t) for t in texts]
+    total = len(texts)
+    started = time.time()
+    results: list[dict] = []
+
+    for start in range(0, total, CHUNK_SIZE):
+        chunk = texts[start : start + CHUNK_SIZE]
+        results.extend(
+            pipe(chunk, truncation=True, max_length=MAX_TOKENS, batch_size=BATCH_SIZE)
+        )
+
+        done = len(results)
+        elapsed = time.time() - started
+        rate = done / elapsed if elapsed else 0
+        remaining = (total - done) / rate if rate else 0
+        print(
+            f"    {label}: {done:,}/{total:,} ({done / total:.0%}) "
+            f"| {rate:.0f}/s | ~{remaining / 60:.0f} min left",
+            flush=True,
+        )
+
+    return results
 
 
 def _tag_sentence_aspects(sentence: str) -> list[str]:
@@ -125,7 +152,7 @@ def score_sentiment(reviews: pd.DataFrame, text_col: str = "review_text_clean") 
     if text_col not in reviews.columns:
         text_col = "review_text"
 
-    results = _score_texts(reviews[text_col].tolist())
+    results = _score_texts(reviews[text_col].tolist(), "whole reviews")
     return pd.DataFrame({
         "title_id": reviews["title_id"].values,
         "review_id": reviews["review_id"].values,
@@ -139,7 +166,7 @@ def score_sentiment_by_aspect(reviews_with_aspects: pd.DataFrame) -> pd.DataFram
     """Compute sentiment scores broken down by tagged aspect.
     Input: output of build_sentence_aspects() — title_id, review_id, sentence_text, aspect.
     Output: DataFrame with title_id, review_id, aspect, sentiment_label, sentiment_score."""
-    results = _score_texts(reviews_with_aspects["sentence_text"].tolist())
+    results = _score_texts(reviews_with_aspects["sentence_text"].tolist(), "aspect sentences")
     return pd.DataFrame({
         "title_id": reviews_with_aspects["title_id"].values,
         "review_id": reviews_with_aspects["review_id"].values,
