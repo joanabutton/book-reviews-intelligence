@@ -55,7 +55,7 @@ Usage
 -----
     python src/evaluation.py
 
-Runs against `data/processed/sentiment.csv` once `sentiment.py`
+Runs against `data/processed/sentiment_scores.csv` once `sentiment.py`
 produces it. Until then it evaluates the majority-class baseline alone,
 which validates the metric plumbing and prints the bar the real model
 has to clear.
@@ -147,7 +147,7 @@ def load_predictions(processed_dir: Path) -> pd.DataFrame | None:
     sentiment_label, sentiment_score`. Returns None when the file is absent
     so the caller can fall back to the baseline alone.
     """
-    path = processed_dir / "sentiment.csv"
+    path = processed_dir / "sentiment_scores.csv"
     if not path.exists():
         return None
 
@@ -174,7 +174,7 @@ if __name__ == "__main__":
     predictions = load_predictions(processed_dir)
     if predictions is None:
         print(
-            "\nNo data/processed/sentiment.csv yet -- baseline only.\n"
+            "\nNo data/processed/sentiment_scores.csv yet -- baseline only.\n"
             "Once sentiment.py writes that file, re-run this to score the model against it."
         )
     else:
