@@ -91,7 +91,7 @@ if __name__ == "__main__":
     for title_id, group in reviews.groupby("title_id"):
         n = min(35, len(group))
         sample_frames.append(group.sample(n=n, random_state=42))
-    reviews_sample = pd.concat(sample_frames, ignore_index=True)
+    reviews_sample = reviews
 
     print(f"Extracting per-review keywords from {len(reviews_sample):,} reviews (sample)...")
     per_review = extract_keywords(reviews_sample)
