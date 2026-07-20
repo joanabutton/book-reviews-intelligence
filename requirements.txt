@@ -1,6 +1,8 @@
 pandas
 numpy
 spacy
+nltk
+contractions
 keybert
 scikit-learn
 transformers
@@ -10,3 +12,8 @@ anthropic
 matplotlib
 tqdm
 python-dotenv
+
+# Also required, but not a pip package name — install separately:
+#   python -m spacy download en_core_web_sm
+# The NLTK stopwords corpus is downloaded automatically on first use by
+# src/text_processing.py.
