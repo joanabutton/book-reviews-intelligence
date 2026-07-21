@@ -17,13 +17,28 @@ Structured to mirror the **six-stage NLP workflow taught in the course** (see `c
 | 1 | **Data Acquisition** | `src/data_prep.py` | ✅ done | Load the Kaggle Amazon Books Reviews dataset, dedupe and key records, curate 6 titles, merge editions |
 | 2 | **Text Processing** | `src/text_processing.py` | ✅ done | Cleaning → sentence splitting → tokenization → normalization |
 | 3 | **Text Representation** | `src/representation.py` | ✅ done | TF-IDF document-term matrix per book; top terms as a keyword baseline |
-| 4 | **Neural NLP** | spaCy · KeyBERT · transformers · LLM | ⛔ not yet | Pretrained embedding/transformer models used by stage 5 — libraries chosen, nothing calls them yet |
-| 5 | **NLP Tasks** | `src/ner.py`, `src/keyword_extraction.py`, `src/sentiment.py`, `src/llm_report.py` | ⛔ not yet | NER, keyword extraction, rule-based aspect tagging (classification), per-aspect sentiment, LLM summarization — **all four are stubs** |
-| 6 | **Evaluation** | `src/evaluation.py` | ⚠️ harness ready | Precision / recall / F1 against star ratings; baseline measured, awaiting stage 5 predictions |
+| 4 | **Neural NLP** | spaCy · KeyBERT · transformers · OpenAI | ✅ done | Pretrained embedding/transformer models, used by stage 5 — see "Models used" below |
+| 5 | **NLP Tasks** | `src/ner.py`, `src/keyword_extraction.py`, `src/sentiment.py`, `src/llm_report.py` | ✅ done | NER, keyword extraction, rule-based aspect tagging (classification), per-aspect sentiment, LLM staff-pick report |
+| 6 | **Evaluation** | `src/evaluation.py` | ✅ done | Precision / recall / F1 against star ratings — macro-F1 0.548 vs a 0.301 majority baseline |
 
-Then: **Streamlit prototype** (`app/streamlit_app.py`) — browse the generated reports (also a stub).
+Then: **Streamlit prototype** (`app/streamlit_app.py`) — the "reading room" dashboard over every stage above.
 
-Stages 4 and 5 are one body of work: stage 4 is the *class of models*, stage 5 is the *tasks* they perform. Building the four stub modules closes both and unblocks the rest of stage 6. See [`progress/07`](progress/07-summary-and-key-issues.md) for the full status and the run instructions.
+All six stages are implemented and merged to `main`. See [`progress/07`](progress/07-summary-and-key-issues.md) for the full status and run instructions.
+
+### Models used
+
+Every pretrained model in the pipeline is pinned explicitly (as a named constant in its module), so a run is reproducible regardless of what a library's own default happens to be at install time.
+
+| Stage | Task | Model | Pinned in |
+|---|---|---|---|
+| 3 · Representation | Keyword baseline | `TfidfVectorizer` (scikit-learn) — a statistical method, not a pretrained model | `src/representation.py` |
+| 5 · NER | Entity extraction (characters, places, authors) | spaCy [`en_core_web_sm`](https://spacy.io/models/en#en_core_web_sm) | `src/ner.py` (`MODEL_NAME`) |
+| 5 · Keywords | Keyphrase extraction | KeyBERT, embedding model [`all-MiniLM-L6-v2`](https://www.sbert.net/docs/pretrained_models.html) (sentence-transformers) | `src/keyword_extraction.py` (`MODEL_NAME`) |
+| 5 · Sentiment | Aspect + overall sentiment | [`cardiffnlp/twitter-roberta-base-sentiment-latest`](https://huggingface.co/cardiffnlp/twitter-roberta-base-sentiment-latest) (Hugging Face transformers) | `src/sentiment.py` (`MODEL_NAME`) |
+| 5 · LLM report | Staff-pick synthesis | OpenAI `gpt-4o-mini` | `src/llm_report.py` (`MODEL`) |
+| 6 · Evaluation | Metrics only | scikit-learn (`classification_report`, `f1_score`) — no model, scoring only | `src/evaluation.py` |
+
+The LLM stage needs an `OPENAI_API_KEY` in a local `.env` (see `.env.example`) — never committed. Every other model downloads and caches automatically on first run.
 
 ### Stage 2 in detail — why it exists
 
