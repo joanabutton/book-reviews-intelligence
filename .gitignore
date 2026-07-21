@@ -47,8 +47,9 @@ Thumbs.db
 data/raw/*
 !data/raw/.gitkeep
 
-# Streamlit
-.streamlit/
+# Streamlit — ignore the folder (may hold secrets.toml) but track the theme
+.streamlit/*
+!.streamlit/config.toml
 
 # Claude Code local tool permissions — per-machine, not project config
 .claude/

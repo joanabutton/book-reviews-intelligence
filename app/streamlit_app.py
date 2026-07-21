@@ -2,54 +2,69 @@
 streamlit_app.py
 ================
 Book Reviews Intelligence — the prototype dashboard (the brief's required
-deliverable). One page per book, showing the whole pipeline's output for
-that title: the LLM staff-pick verdict, sentiment broken down by aspect,
-the characters and themes readers talk about, and how the sentiment model
-scored against star ratings.
+deliverable), styled as an indie bookshop's reading room: parchment,
+serif type, warm inks. One page per book showing the whole pipeline's
+output for that title.
+
+Design note: the palette here is chosen for a warm literary atmosphere
+rather than for maximal colourblind separation — a deliberate branding
+choice. Sentiment uses olive (approval) vs terracotta (reservation);
+everything else is sepia/walnut on parchment.
 
 Reads only the processed CSVs in data/processed/ — it runs no models, so
-it starts instantly and works offline. Run the pipeline first if those
-files are missing.
+it starts instantly and works offline.
 
 Run with:
     streamlit run app/streamlit_app.py
 """
 
+import re
 import sys
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
+from wordcloud import WordCloud
 
 REPO = Path(__file__).resolve().parent.parent
 PROCESSED = REPO / "data" / "processed"
 sys.path.insert(0, str(REPO / "src"))
 
-# --- Palette (validated diverging pair + inks from the dataviz reference) ---
-# Net sentiment is polarity, so it gets the diverging blue<->red pair with a
-# neutral-gray midpoint -- never red/green, which colourblind readers can't
-# separate. Blue = positive, red = negative.
-POSITIVE = "#2a78d6"
-NEGATIVE = "#d03b3b"
-NEUTRAL = "#898781"
-INK = "#0b0b0b"
+# --- Palette: warm, literary, architectural -------------------------------
+PARCHMENT = "#efe6d2"   # page
+CARD = "#f7f0dc"        # lighter cream card
+INK = "#2e2013"         # near-black walnut (headings)
+BODY = "#4a3826"        # walnut (body text)
+MUTED = "#7a6a52"       # taupe (secondary)
+RULE = "#c9b896"        # aged-paper edge
+LEATHER = "#8a5a2b"     # spine
+GILT = "#a9852f"        # gilt lettering
+APPROVAL = "#6e7b4e"    # olive — positive sentiment
+RESERVE = "#a2472b"     # terracotta — negative sentiment
+BROWNS = ["#5c4033", "#6f4e37", "#8a5a2b", "#7b3f00", "#a0522d", "#933d1e", "#4a3826", "#8b5e3c"]
 
 ASPECT_ORDER = ["plot", "characters", "writing_style", "pacing", "value_price", "physical_quality"]
 ASPECT_LABEL = {
-    "plot": "Plot",
-    "characters": "Characters",
-    "writing_style": "Writing style",
-    "pacing": "Pacing",
-    "value_price": "Value / price",
-    "physical_quality": "Physical quality",
+    "plot": "Plot", "characters": "Characters", "writing_style": "Writing style",
+    "pacing": "Pacing", "value_price": "Value / price", "physical_quality": "Physical quality",
 }
 LABELS = ["negative", "neutral", "positive"]
 
+# A warm serif TTF for the word clouds (server-side render). Probe a few
+# common ones; fall back to WordCloud's default if none are present (e.g. on
+# a Linux deploy host — see requirements note about bundling a font later).
+_FONT_CANDIDATES = [
+    "C:/Windows/Fonts/BOOKOS.TTF", "C:/Windows/Fonts/Constantia.ttf",
+    "C:/Windows/Fonts/Georgia.ttf", "C:/Windows/Fonts/Cambria.ttc",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+]
+FONT_PATH = next((p for p in _FONT_CANDIDATES if Path(p).exists()), None)
 
+
+# --- Data -----------------------------------------------------------------
 @st.cache_data
 def load_data() -> dict:
-    """Load every processed table the dashboard needs. Cached across reruns."""
     read = lambda name: pd.read_csv(PROCESSED / name)
     data = {
         "stats": read("book_stats.csv"),
@@ -58,77 +73,144 @@ def load_data() -> dict:
         "keybert": read("keywords_by_book.csv"),
         "tfidf": read("tfidf_top_terms.csv"),
     }
-    reports_path = PROCESSED / "staff_pick_reports.csv"
-    data["reports"] = pd.read_csv(reports_path) if reports_path.exists() else None
-    # Ratings only (light) for the evaluation section.
-    data["ratings"] = pd.read_csv(PROCESSED / "reviews_selected.csv", usecols=["review_id", "title_id", "rating"])
+    rp = PROCESSED / "staff_pick_reports.csv"
+    data["reports"] = pd.read_csv(rp) if rp.exists() else None
+    data["reviews"] = pd.read_csv(
+        PROCESSED / "reviews_selected.csv",
+        usecols=["review_id", "title_id", "rating", "review_text_clean"],
+    )
     return data
 
 
 def net_sentiment(labels: pd.Series) -> int:
-    """%positive - %negative, as a rounded int in [-100, 100]."""
     if labels.empty:
         return 0
     return round(100 * ((labels == "positive").mean() - (labels == "negative").mean()))
 
 
 def aspect_table(sentiment: pd.DataFrame, title_id: str) -> pd.DataFrame:
-    """Net sentiment and mention count per aspect for one book."""
     book = sentiment[sentiment.title_id == title_id]
     rows = []
     for aspect in ASPECT_ORDER:
         labels = book.loc[book.aspect == aspect, "sentiment_label"]
-        rows.append({
-            "aspect": ASPECT_LABEL[aspect],
-            "net": net_sentiment(labels),
-            "mentions": int(len(labels)),
-        })
+        rows.append({"aspect": ASPECT_LABEL[aspect], "net": net_sentiment(labels), "mentions": int(len(labels))})
     return pd.DataFrame(rows)
 
 
-def diverging_bars(df: pd.DataFrame):
-    """Horizontal diverging bar chart of net sentiment per aspect."""
+def split_verdict(report: str) -> tuple[str, str]:
+    """Return (body_without_verdict_line, verdict_text). Robust to both
+    '**Verdict: X**' and '**Verdict:** X' shapes the LLM produced."""
+    lines = [ln for ln in report.splitlines() if ln.strip()]
+    if lines and "verdict" in lines[0].lower():
+        verdict = re.sub(r"\*+|verdict:?", "", lines[0], flags=re.IGNORECASE).strip(" .*")
+        return "\n\n".join(lines[1:]).strip(), verdict
+    return report.strip(), ""
+
+
+@st.cache_data
+def wordcloud_png(freqs: dict, width: int = 640, height: int = 320, seed: int = 7):
+    def brown(word, font_size, position, orientation, random_state=None, **kw):
+        return BROWNS[(hash(word) + font_size) % len(BROWNS)]
+
+    wc = WordCloud(
+        width=width, height=height, background_color=PARCHMENT, font_path=FONT_PATH,
+        color_func=brown, prefer_horizontal=0.92, relative_scaling=0.5, margin=6,
+        random_state=seed, max_words=60,
+    )
+    return wc.generate_from_frequencies(freqs).to_array()
+
+
+# --- Charts ---------------------------------------------------------------
+def sentiment_chart(df: pd.DataFrame):
     df = df[df.mentions > 0].copy()
-    df["sign"] = df["net"].apply(lambda v: "positive" if v >= 0 else "negative")
-    bars = (
-        alt.Chart(df)
-        .mark_bar(cornerRadius=3, height=22)
-        .encode(
-            x=alt.X("net:Q", title="Net sentiment  (−100 … +100)", scale=alt.Scale(domain=[-100, 100])),
-            y=alt.Y("aspect:N", sort=[ASPECT_LABEL[a] for a in ASPECT_ORDER], title=None),
-            color=alt.Color(
-                "sign:N",
-                scale=alt.Scale(domain=["positive", "negative"], range=[POSITIVE, NEGATIVE]),
-                legend=None,
-            ),
-            tooltip=[
-                alt.Tooltip("aspect:N", title="Aspect"),
-                alt.Tooltip("net:Q", title="Net sentiment"),
-                alt.Tooltip("mentions:Q", title="Mentions", format=","),
-            ],
-        )
-        .properties(height=max(160, 34 * len(df)))
+    df["mood"] = df["net"].apply(lambda v: "approval" if v >= 0 else "reservation")
+    base = alt.Chart(df).encode(
+        y=alt.Y("aspect:N", sort=[ASPECT_LABEL[a] for a in ASPECT_ORDER], title=None,
+                axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=14)),
     )
-    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=NEUTRAL).encode(x="x:Q")
-    return (zero + bars).properties(height=max(160, 34 * len(df)))
+    bars = base.mark_bar(height=11, cornerRadius=2).encode(
+        x=alt.X("net:Q", title="reservation  ·  approval", scale=alt.Scale(domain=[-100, 100]),
+                axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif",
+                              labelColor=MUTED, titleColor=MUTED, grid=False)),
+        color=alt.Color("mood:N", scale=alt.Scale(domain=["approval", "reservation"], range=[APPROVAL, RESERVE]), legend=None),
+        tooltip=[alt.Tooltip("aspect:N", title="Aspect"), alt.Tooltip("net:Q", title="Net sentiment"),
+                 alt.Tooltip("mentions:Q", title="Mentions", format=",")],
+    )
+    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=RULE, strokeWidth=1.5).encode(x="x:Q")
+    return (zero + bars).properties(height=42 * len(df), background=PARCHMENT).configure_view(strokeWidth=0)
 
 
-def magnitude_bars(df: pd.DataFrame, value: str, label: str, title: str):
-    """Single-hue horizontal magnitude bars (entities / keyword scores)."""
+def rating_chart(ratings: pd.Series):
+    df = ratings.value_counts().rename_axis("stars").reset_index(name="count").sort_values("stars")
     return (
-        alt.Chart(df)
-        .mark_bar(cornerRadius=3, color=POSITIVE)
+        alt.Chart(df).mark_bar(color=LEATHER, cornerRadius=2, size=34)
         .encode(
-            x=alt.X(f"{value}:Q", title=title),
-            y=alt.Y(f"{label}:N", sort="-x", title=None),
-            tooltip=[alt.Tooltip(f"{label}:N"), alt.Tooltip(f"{value}:Q")],
+            x=alt.X("stars:O", title="Stars", axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
+            y=alt.Y("count:Q", title="Reviews", axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
+            tooltip=[alt.Tooltip("stars:O"), alt.Tooltip("count:Q", format=",")],
         )
-        .properties(height=max(150, 26 * len(df)))
+        .properties(height=200, background=PARCHMENT).configure_view(strokeWidth=0)
     )
 
 
-# ---------------------------------------------------------------------------
-st.set_page_config(page_title="Book Reviews Intelligence", page_icon="📚", layout="wide")
+def confusion_chart(matrix: pd.DataFrame):
+    heat = alt.Chart(matrix).mark_rect().encode(
+        x=alt.X("sentiment_label:N", title="Predicted", sort=LABELS, axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
+        y=alt.Y("gold:N", title="Actual (stars)", sort=LABELS, axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
+        color=alt.Color("n:Q", scale=alt.Scale(range=[CARD, LEATHER, INK]), legend=None),
+        tooltip=["gold:N", "sentiment_label:N", alt.Tooltip("n:Q", format=",")],
+    )
+    text = heat.mark_text(baseline="middle", font="Georgia, serif", fontSize=13).encode(
+        text=alt.Text("n:Q", format=","),
+        color=alt.condition("datum.n > 2500", alt.value(CARD), alt.value(INK)),
+    )
+    return (heat + text).properties(height=210, background=PARCHMENT).configure_view(strokeWidth=0)
+
+
+# --- Styling --------------------------------------------------------------
+def inject_css():
+    st.markdown(f"""
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=EB+Garamond:ital@0;1&display=swap');
+      .stApp {{ background: {PARCHMENT}; }}
+      html, body, [class*="css"], .stMarkdown, p, li, label {{
+        font-family: 'EB Garamond', Georgia, serif !important; color: {BODY};
+        font-size: 1.06rem; line-height: 1.6;
+      }}
+      h1, h2, h3, h4 {{ font-family: 'Playfair Display', Georgia, serif !important; color: {INK} !important; font-weight: 700; }}
+      h1 {{ font-size: 2.6rem !important; letter-spacing: .5px; }}
+      [data-testid="stSidebar"] {{ background: #e8dcc2; border-right: 1px solid {RULE}; }}
+      [data-testid="stSidebar"] * {{ color: {BODY}; }}
+      .masthead {{ text-align:center; border-top:3px double {LEATHER}; border-bottom:3px double {LEATHER};
+        padding:.6rem 0 1rem; margin-bottom:1.4rem; }}
+      .masthead .sub {{ font-family:'EB Garamond',serif; font-style:italic; color:{MUTED}; font-size:1.15rem; }}
+      .chapter {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:1.5rem; margin:1.6rem 0 .3rem;
+        border-bottom:1px solid {RULE}; padding-bottom:.25rem; }}
+      .chapter .n {{ color:{GILT}; font-style:italic; margin-right:.5rem; }}
+      .brief {{ background:{CARD}; border:1px solid {RULE}; border-left:5px solid {LEATHER};
+        padding:1.3rem 1.6rem; border-radius:3px; box-shadow:2px 3px 8px rgba(90,60,30,.08); }}
+      .brief p {{ font-size:1.08rem !important; font-weight:400 !important; line-height:1.62;
+        margin:0 0 .75rem; }}
+      .brief p:last-child {{ margin-bottom:0; }}
+      .stamp {{ display:inline-block; margin-top:1rem; padding:.35rem 1.1rem; border:2.5px solid {RESERVE};
+        color:{RESERVE}; font-family:'Playfair Display',serif; font-weight:700; letter-spacing:1.5px;
+        text-transform:uppercase; font-size:.9rem; transform:rotate(-3deg); border-radius:4px; opacity:.85; }}
+      .stamp.good {{ border-color:{APPROVAL}; color:{APPROVAL}; }}
+      [data-testid="stMetricValue"] {{ font-family:'Playfair Display',serif; color:{INK}; }}
+      [data-testid="stMetricLabel"] {{ color:{MUTED}; }}
+      blockquote, .voice {{ font-style:italic; color:{BODY}; border-left:2px solid {GILT};
+        padding-left:1rem; margin:.4rem 0; }}
+    </style>
+    """, unsafe_allow_html=True)
+
+
+def chapter(n: str, title: str):
+    st.markdown(f"<div class='chapter'><span class='n'>{n}</span>{title}</div>", unsafe_allow_html=True)
+
+
+# ===========================================================================
+st.set_page_config(page_title="Book Reviews Intelligence", page_icon="📖", layout="wide")
+inject_css()
 
 try:
     data = load_data()
@@ -138,91 +220,112 @@ except FileNotFoundError as exc:
 
 stats = data["stats"].sort_values("review_count", ascending=False)
 
-st.title("📚 Book Reviews Intelligence")
-st.caption("Helping indie bookshops choose what to shelf — an NLP read on what readers actually think.")
-
-# --- Sidebar: pick a book ---
 with st.sidebar:
-    st.header("Choose a title")
+    st.markdown(f"<div style='font-family:Playfair Display,serif;font-size:1.5rem;color:{INK};'>The Reading Room</div>", unsafe_allow_html=True)
+    st.markdown(f"<div style='font-style:italic;color:{MUTED};margin-bottom:1rem;'>choose a title</div>", unsafe_allow_html=True)
     title = st.radio("Book", stats.title.tolist(), label_visibility="collapsed")
     title_id = stats.loc[stats.title == title, "title_id"].iloc[0]
-    st.markdown("---")
-    st.caption(
-        "Six curated titles. Amazon reviews are a proxy for general reader "
-        "sentiment, not a model of Amazon itself."
+    st.markdown("<hr>", unsafe_allow_html=True)
+    st.markdown(
+        f"<div style='font-size:.92rem;color:{MUTED};font-style:italic;'>"
+        "Six curated titles, read through the reviews of thousands of readers. "
+        "Amazon reviews stand in for general reader sentiment.</div>",
+        unsafe_allow_html=True,
     )
+
+# --- Masthead ---
+st.markdown(
+    "<div class='masthead'><h1>Book Reviews Intelligence</h1>"
+    "<div class='sub'>Helping independent bookshops decide which titles to stock &mdash; "
+    "a clear reading of what thousands of readers actually think about each book, "
+    "so limited shelf space goes to the titles worth featuring.</div></div>",
+    unsafe_allow_html=True,
+)
 
 row = stats.loc[stats.title_id == title_id].iloc[0]
 book_sent = data["sentiment"][data["sentiment"].title_id == title_id]
 overall_net = net_sentiment(book_sent.loc[book_sent.aspect == "overall", "sentiment_label"])
+book_reviews = data["reviews"][data["reviews"].title_id == title_id]
 
-# --- Header KPIs ---
-st.subheader(title)
+st.markdown(f"<h2 style='font-style:italic;margin-bottom:.2rem;'>{title}</h2>", unsafe_allow_html=True)
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("Reviews analysed", f"{int(row.review_count):,}")
-k2.metric("Average rating", f"{row.rating_mean:.2f} / 5")
-k3.metric("Overall net sentiment", f"{overall_net:+d}")
-k4.metric("Rating spread (σ)", f"{row.rating_std:.2f}")
+k1.metric("Reviews read", f"{int(row.review_count):,}")
+k2.metric("Average rating", f"{row.rating_mean:.2f} ★")
+k3.metric("Overall sentiment", f"{overall_net:+d}")
+k4.metric("Divisiveness (σ)", f"{row.rating_std:.2f}")
 
-st.markdown("---")
-
-# --- Staff-pick report (the product) ---
+# --- The staff pick ---
+chapter("I", "The bookseller's brief")
+st.markdown(
+    f"<div style='color:{MUTED};font-style:italic;margin-bottom:.6rem;'>"
+    "Written by ChatGPT (GPT-4o-mini) from the reader-review analysis below &mdash; "
+    "not a human review, and every point drawn from the numbers in this page.</div>",
+    unsafe_allow_html=True,
+)
 left, right = st.columns([3, 2], gap="large")
-
 with left:
-    st.markdown("### 🏷️ Staff-pick brief")
-    st.caption("Written by an LLM from the analysis below — every claim traces to a number here.")
     if data["reports"] is not None and (data["reports"].title_id == title_id).any():
-        report = data["reports"].loc[data["reports"].title_id == title_id, "report"].iloc[0]
-        st.markdown(
-            f"<div style='background:rgba(42,120,214,0.07);border-left:3px solid {POSITIVE};"
-            f"padding:1rem 1.2rem;border-radius:6px'>{report}</div>",
-            unsafe_allow_html=True,
-        )
+        raw = data["reports"].loc[data["reports"].title_id == title_id, "report"].iloc[0]
+        body, verdict = split_verdict(raw)
+        # Render as uniform paragraphs: strip any markdown emphasis the LLM used
+        # so the brief reads at one consistent size/weight throughout.
+        paras = [re.sub(r"[*#`]+", "", p).strip() for p in body.split("\n") if p.strip()]
+        html = "".join(f"<p>{p}</p>" for p in paras)
+        st.markdown(f"<div class='brief'>{html}</div>", unsafe_allow_html=True)
+        if verdict:
+            good = "good" if "prominent" in verdict.lower() or "feature" in verdict.lower() else ""
+            st.markdown(f"<div class='stamp {good}'>Verdict — {verdict}</div>", unsafe_allow_html=True)
     else:
-        st.info("No staff-pick report yet. Run `python src/llm_report.py` to generate it.")
-
+        st.info("No staff-pick report yet. Run `python src/llm_report.py`.")
 with right:
-    st.markdown("### 📊 Sentiment by aspect")
-    st.caption("Net sentiment = % positive − % negative, across review sentences that mention each aspect.")
-    st.altair_chart(diverging_bars(aspect_table(data["sentiment"], title_id)), width='stretch')
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;margin-bottom:.3rem;'>Where approval turns to reservation</div>", unsafe_allow_html=True)
+    st.altair_chart(sentiment_chart(aspect_table(data["sentiment"], title_id)), width='stretch')
 
-st.markdown("---")
-
-# --- Entities + keywords ---
+# --- Themes + characters (word clouds) ---
+chapter("II", "The words readers use")
 c1, c2 = st.columns(2, gap="large")
-
 with c1:
-    st.markdown("### 👥 Who & where readers mention")
-    ent = (
-        data["entities"][data["entities"].title_id == title_id]
-        .sort_values("mention_count", ascending=False)
-        .head(10)
-        .rename(columns={"entity_text": "entity", "mention_count": "mentions"})
-    )
-    st.altair_chart(magnitude_bars(ent, "mentions", "entity", "Mentions in reviews"), width='stretch')
-    st.caption("Named entities (characters, places, authors) extracted by spaCy NER.")
-
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Themes &amp; phrases (KeyBERT)</div>", unsafe_allow_html=True)
+    kb = data["keybert"][data["keybert"].title_id == title_id]
+    if len(kb):
+        freqs = dict(zip(kb["term"], kb["score"].clip(lower=0.01)))
+        st.image(wordcloud_png(freqs), width='stretch')
 with c2:
-    st.markdown("### 🔑 Themes: two methods compared")
-    st.caption("The same six books through Bag-of-Words (TF-IDF) vs embeddings (KeyBERT) — the lecture's arc.")
-    tfidf = (
-        data["tfidf"][data["tfidf"].title_id == title_id].sort_values("rank").head(8)["term"].tolist()
-    )
-    keybert = (
-        data["keybert"][data["keybert"].title_id == title_id].sort_values("rank").head(8)["term"].tolist()
-    )
-    compare = pd.DataFrame({"TF-IDF (Bag-of-Words)": tfidf, "KeyBERT (embeddings)": keybert})
-    st.dataframe(compare, hide_index=True, width='stretch')
-    st.caption("TF-IDF leans to single generic words with only 6 documents; KeyBERT returns richer phrases.")
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Cast &amp; places (spaCy NER)</div>", unsafe_allow_html=True)
+    ent = data["entities"][data["entities"].title_id == title_id]
+    if len(ent):
+        freqs = dict(zip(ent["entity_text"], ent["mention_count"]))
+        st.image(wordcloud_png(freqs, seed=3), width='stretch')
 
-st.markdown("---")
+# --- Two ways of reading (TF-IDF vs KeyBERT) ---
+chapter("III", "Two ways of reading the same shelf")
+st.markdown(f"<div style='color:{MUTED};font-style:italic;margin-bottom:.4rem;'>Bag-of-Words (TF-IDF) beside embeddings (KeyBERT) — the same reviews, two lenses.</div>", unsafe_allow_html=True)
+t1, t2 = st.columns(2, gap="large")
+tfidf = data["tfidf"][data["tfidf"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
+keybert = data["keybert"][data["keybert"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
+t1.markdown(f"**TF-IDF** &nbsp;<span style='color:{MUTED}'>· single salient words</span>", unsafe_allow_html=True)
+t1.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in tfidf), unsafe_allow_html=True)
+t2.markdown(f"**KeyBERT** &nbsp;<span style='color:{MUTED}'>· meaningful phrases</span>", unsafe_allow_html=True)
+t2.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in keybert), unsafe_allow_html=True)
 
-# --- Model evaluation (not book-specific) ---
-with st.expander("🎯 How good is the sentiment model?  (evaluation vs star ratings)"):
-    from evaluation import rating_to_label  # reuse the Stage-6 mapping
+# --- Voices + ratings ledger ---
+chapter("IV", "Voices & the ledger")
+v1, v2 = st.columns([3, 2], gap="large")
+with v1:
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>A few voices from the reviews</div>", unsafe_allow_html=True)
+    for txt in book_reviews["review_text_clean"].dropna().head(3):
+        snippet = txt[:220].rsplit(" ", 1)[0]
+        st.markdown(f"<div class='voice'>“{snippet}…”</div>", unsafe_allow_html=True)
+with v2:
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>How the stars fell</div>", unsafe_allow_html=True)
+    st.altair_chart(rating_chart(book_reviews["rating"]), width='stretch')
 
-    gold = data["ratings"].copy()
+# --- The measure of the machine (evaluation) ---
+chapter("V", "The measure of the machine")
+with st.expander("How faithfully does the sentiment model read the stars?", expanded=True):
+    from evaluation import rating_to_label
+
+    gold = data["reviews"][["review_id", "rating"]].copy()
     gold["gold"] = gold["rating"].map(rating_to_label)
     pred = data["sentiment"][data["sentiment"].aspect == "overall"][["review_id", "sentiment_label"]]
     merged = gold.merge(pred, on="review_id", how="inner")
@@ -230,36 +333,22 @@ with st.expander("🎯 How good is the sentiment model?  (evaluation vs star rat
     from sklearn.metrics import f1_score
 
     maj = merged["gold"].mode()[0]
-    baseline_f1 = f1_score(merged["gold"], [maj] * len(merged), labels=LABELS, average="macro", zero_division=0)
+    base_f1 = f1_score(merged["gold"], [maj] * len(merged), labels=LABELS, average="macro", zero_division=0)
     model_f1 = f1_score(merged["gold"], merged["sentiment_label"], labels=LABELS, average="macro", zero_division=0)
-    model_acc = (merged["gold"] == merged["sentiment_label"]).mean()
+    acc = (merged["gold"] == merged["sentiment_label"]).mean()
 
     m1, m2, m3 = st.columns(3)
-    m1.metric("Model accuracy", f"{model_acc:.1%}")
-    m2.metric("Model macro-F1", f"{model_f1:.3f}", f"{model_f1 - baseline_f1:+.3f} vs baseline")
-    m3.metric("Majority baseline macro-F1", f"{baseline_f1:.3f}")
-    st.caption(
-        f"Ground truth = star ratings (4–5★ positive, 3★ neutral, 1–2★ negative), {len(merged):,} reviews. "
-        "The dataset is ~82% positive, so a 'always positive' baseline scores high on **accuracy** while "
-        "learning nothing — the model beats it decisively on **macro-F1**, which is the honest headline."
+    m1.metric("Accuracy", f"{acc:.1%}")
+    m2.metric("Macro-F1", f"{model_f1:.3f}", f"{model_f1 - base_f1:+.3f} vs baseline")
+    m3.metric("Baseline macro-F1", f"{base_f1:.3f}")
+    st.markdown(
+        f"<div style='color:{BODY};font-style:italic;'>Ground truth is the star rating itself "
+        f"(4–5★ approval, 3★ neutral, 1–2★ reservation), across {len(merged):,} reviews. The shelf "
+        "leans ~82% positive, so guessing 'positive' every time scores well on accuracy while learning "
+        "nothing — the model earns its keep on macro-F1, the honest measure.</div>",
+        unsafe_allow_html=True,
     )
+    matrix = merged.groupby(["gold", "sentiment_label"]).size().reset_index(name="n")
+    st.altair_chart(confusion_chart(matrix), width='stretch')
 
-    matrix = (
-        merged.groupby(["gold", "sentiment_label"]).size().reset_index(name="n")
-    )
-    heat = (
-        alt.Chart(matrix)
-        .mark_rect()
-        .encode(
-            x=alt.X("sentiment_label:N", title="Predicted", sort=LABELS),
-            y=alt.Y("gold:N", title="Actual (from stars)", sort=LABELS),
-            color=alt.Color("n:Q", scale=alt.Scale(scheme="blues"), legend=alt.Legend(title="Reviews")),
-            tooltip=["gold:N", "sentiment_label:N", alt.Tooltip("n:Q", format=",")],
-        )
-        .properties(height=200)
-    )
-    text = heat.mark_text(baseline="middle").encode(
-        text=alt.Text("n:Q", format=","),
-        color=alt.condition("datum.n > 3000", alt.value("white"), alt.value(INK)),
-    )
-    st.altair_chart(heat + text, width='stretch')
+st.markdown(f"<div style='text-align:center;color:{MUTED};font-style:italic;margin-top:2rem;border-top:1px solid {RULE};padding-top:1rem;'>Book Reviews Intelligence · an NLP reading of reader sentiment</div>", unsafe_allow_html=True)

@@ -1,0 +1,9 @@
+# Base theme — a warm parchment palette so Streamlit's own widgets match the
+# custom CSS in app/streamlit_app.py (no white flash before the CSS loads).
+[theme]
+base = "light"
+primaryColor = "#8a5a2b"            # bookbinding leather
+backgroundColor = "#efe6d2"         # parchment page
+secondaryBackgroundColor = "#f6efdb" # cream card
+textColor = "#3b2a1a"               # walnut ink
+font = "serif"
