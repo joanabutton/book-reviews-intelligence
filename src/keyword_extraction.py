@@ -14,6 +14,10 @@ from keybert import KeyBERT
 # review_text (raw) or review_text_normalized (stripped, for TF-IDF only).
 TEXT_COL = "review_text_clean"
 
+# Pinned explicitly rather than left to KeyBERT's default, so the model
+# can't silently change between environments or library versions.
+MODEL_NAME = "all-MiniLM-L6-v2"
+
 
 def extract_keywords(reviews: pd.DataFrame, top_n: int = 10,
                       text_col: str = TEXT_COL) -> pd.DataFrame:
@@ -22,7 +26,7 @@ def extract_keywords(reviews: pd.DataFrame, top_n: int = 10,
     Returns one row per (review, keyword):
     title_id, review_id, keyword, score, rank
     """
-    kw_model = KeyBERT()
+    kw_model = KeyBERT(model=MODEL_NAME)
     rows = []
 
     for _, review in reviews.iterrows():
@@ -62,6 +66,9 @@ def extract_keywords_per_book(reviews: pd.DataFrame, top_n: int = 15,
     mean score across each book's reviews. Column is named 'term' (not
     'keyword') to match tfidf_top_terms.csv for like-for-like comparison
     with representation.py's TF-IDF baseline.
+
+    Note: this function no longer instantiates its own KeyBERT model —
+    it reuses extract_keywords(), which already pins MODEL_NAME.
     """
     per_review = extract_keywords(reviews, top_n=top_n, text_col=text_col)
 
