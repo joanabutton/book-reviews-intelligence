@@ -8,7 +8,7 @@ scikit-learn
 transformers
 torch
 streamlit
-anthropic
+openai
 matplotlib
 tqdm
 python-dotenv
