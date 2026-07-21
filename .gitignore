@@ -29,6 +29,8 @@ ENV/
 # Environment variables / secrets
 .env
 .env.*
+# ...but DO track the template (no real secrets in it)
+!.env.example
 
 # Jupyter
 .ipynb_checkpoints/
