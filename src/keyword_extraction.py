@@ -46,33 +46,39 @@ def extract_keywords(reviews: pd.DataFrame, top_n: int = 10,
 
 def extract_keywords_per_book(reviews: pd.DataFrame, top_n: int = 15,
                                text_col: str = TEXT_COL) -> pd.DataFrame:
-    """Aggregate all reviews per title into a single document each.
+    """Aggregate per-review KeyBERT results into per-book rankings.
 
-    This treats each book as one document (6 documents total), the same
-    way representation.py's TF-IDF baseline does — so the two can be
-    compared like-for-like (Bag-of-Words vs. embeddings, per the brief).
-    Column is named 'term' (not 'keyword') to match tfidf_top_terms.csv.
+    NOTE: this used to concatenate every review of a title into one long
+    string and run KeyBERT on that blob. That let n-grams form across
+    review boundaries (the last word of one review + the first word of
+    the next), producing artificial bigrams like "hogwarts fantastically"
+    or "reading wizards" that don't correspond to real phrases anyone
+    wrote, and it collapsed score variance since a single giant document
+    yields many near-equally-close candidates.
+
+    Instead, this runs extraction per review (each review is a natural,
+    self-contained unit of text — same approach as extract_keywords),
+    then aggregates by frequency (how many reviews raised the term) and
+    mean score across each book's reviews. Column is named 'term' (not
+    'keyword') to match tfidf_top_terms.csv for like-for-like comparison
+    with representation.py's TF-IDF baseline.
     """
-    kw_model = KeyBERT()
-    rows = []
+    per_review = extract_keywords(reviews, top_n=top_n, text_col=text_col)
 
-    # Concatenate every review of a title into one long string.
-    grouped = reviews.groupby("title_id")[text_col].apply(
-        lambda texts: " ".join(str(t) for t in texts)
+    agg = (
+        per_review.groupby(["title_id", "keyword"])
+        .agg(score=("score", "mean"), freq=("keyword", "count"))
+        .reset_index()
     )
 
-    for title_id, full_text in grouped.items():
-        keywords = kw_model.extract_keywords(
-            full_text,
-            keyphrase_ngram_range=(1, 2),
-            stop_words="english",
-            top_n=top_n,
-        )
-        for rank, (term, score) in enumerate(keywords, start=1):
+    rows = []
+    for title_id, group in agg.groupby("title_id"):
+        top = group.sort_values(["freq", "score"], ascending=False).head(top_n)
+        for rank, (_, r) in enumerate(top.iterrows(), start=1):
             rows.append({
                 "title_id": title_id,
-                "term":     term,
-                "score":    round(float(score), 4),
+                "term":     r["keyword"],
+                "score":    round(float(r["score"]), 4),
                 "rank":     rank,
             })
 
