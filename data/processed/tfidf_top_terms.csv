@@ -19,26 +19,26 @@ title_id,title,term,score,rank
 22d4716bc6cf,"The Lion, the Witch and the Wardrobe",land,0.052695880344887265,18
 22d4716bc6cf,"The Lion, the Witch and the Wardrobe",many,0.051441216527151855,19
 22d4716bc6cf,"The Lion, the Witch and the Wardrobe",see,0.051441216527151855,20
-367bfeb5ade8,The Lord of the Rings,edition,0.14752217479260232,1
-367bfeb5ade8,The Lord of the Rings,fantasy,0.09102702179543534,2
-367bfeb5ade8,The Lord of the Rings,lotr,0.08941733760959324,3
-367bfeb5ade8,The Lord of the Rings,world,0.08214014379588098,4
-367bfeb5ade8,The Lord of the Rings,make,0.07998190199598922,5
-367bfeb5ade8,The Lord of the Rings,character,0.07668106159615473,6
-367bfeb5ade8,The Lord of the Rings,movie,0.07604628459618656,7
-367bfeb5ade8,The Lord of the Rings,say,0.07604628459618656,8
-367bfeb5ade8,The Lord of the Rings,hobbit,0.07591932919619293,9
-367bfeb5ade8,The Lord of the Rings,work,0.07566541839620566,10
-367bfeb5ade8,The Lord of the Rings,middle earth,0.0729591179736719,11
-367bfeb5ade8,The Lord of the Rings,many,0.0723645779963712,12
-367bfeb5ade8,The Lord of the Rings,map,0.0698945811063859,13
-367bfeb5ade8,The Lord of the Rings,version,0.06728636199662584,14
-367bfeb5ade8,The Lord of the Rings,frodo,0.06634189564582724,15
-367bfeb5ade8,The Lord of the Rings,write,0.06512812019673407,16
-367bfeb5ade8,The Lord of the Rings,find,0.06271596759685504,17
-367bfeb5ade8,The Lord of the Rings,see,0.06208119059688687,18
-367bfeb5ade8,The Lord of the Rings,trilogy,0.05785827727679562,19
-367bfeb5ade8,The Lord of the Rings,middle,0.05776470699710332,20
+367bfeb5ade8,The Lord of the Rings,fantasy,0.09102702179543534,1
+367bfeb5ade8,The Lord of the Rings,lotr,0.08941733760959324,2
+367bfeb5ade8,The Lord of the Rings,world,0.08214014379588098,3
+367bfeb5ade8,The Lord of the Rings,make,0.07998190199598922,4
+367bfeb5ade8,The Lord of the Rings,character,0.07668106159615473,5
+367bfeb5ade8,The Lord of the Rings,movie,0.07604628459618656,6
+367bfeb5ade8,The Lord of the Rings,say,0.07604628459618656,7
+367bfeb5ade8,The Lord of the Rings,hobbit,0.07591932919619293,8
+367bfeb5ade8,The Lord of the Rings,work,0.07566541839620566,9
+367bfeb5ade8,The Lord of the Rings,middle earth,0.0729591179736719,10
+367bfeb5ade8,The Lord of the Rings,many,0.0723645779963712,11
+367bfeb5ade8,The Lord of the Rings,map,0.0698945811063859,12
+367bfeb5ade8,The Lord of the Rings,version,0.06728636199662584,13
+367bfeb5ade8,The Lord of the Rings,frodo,0.06634189564582724,14
+367bfeb5ade8,The Lord of the Rings,write,0.06512812019673407,15
+367bfeb5ade8,The Lord of the Rings,find,0.06271596759685504,16
+367bfeb5ade8,The Lord of the Rings,see,0.06208119059688687,17
+367bfeb5ade8,The Lord of the Rings,trilogy,0.05785827727679562,18
+367bfeb5ade8,The Lord of the Rings,middle,0.05776470699710332,19
+367bfeb5ade8,The Lord of the Rings,earth,0.05763775159710969,20
 4024506ccb34,Alice's Adventures in Wonderland,child,0.114496322420628,1
 4024506ccb34,Alice's Adventures in Wonderland,illustration,0.10007173448582644,2
 4024506ccb34,Alice's Adventures in Wonderland,classic,0.10004533027045165,3
@@ -47,18 +47,18 @@ title_id,title,term,score,rank
 4024506ccb34,Alice's Adventures in Wonderland,enjoy,0.07670141987401294,6
 4024506ccb34,Alice's Adventures in Wonderland,think,0.07336657553166455,7
 4024506ccb34,Alice's Adventures in Wonderland,version,0.07058753857970755,8
-4024506ccb34,Alice's Adventures in Wonderland,edition,0.07058753857970755,9
-4024506ccb34,Alice's Adventures in Wonderland,rabbit,0.07056800888586419,10
-4024506ccb34,Alice's Adventures in Wonderland,see,0.06502946467579357,11
-4024506ccb34,Alice's Adventures in Wonderland,character,0.06336204250461938,12
-4024506ccb34,Alice's Adventures in Wonderland,kindle,0.06113881294305379,13
-4024506ccb34,Alice's Adventures in Wonderland,find,0.06113881294305379,14
-4024506ccb34,Alice's Adventures in Wonderland,know,0.053357509477574214,15
-4024506ccb34,Alice's Adventures in Wonderland,world,0.05224589469679142,16
-4024506ccb34,Alice's Adventures in Wonderland,go,0.05057847252561722,17
-4024506ccb34,Alice's Adventures in Wonderland,look,0.050022665135225824,18
-4024506ccb34,Alice's Adventures in Wonderland,recommend,0.050022665135225824,19
-4024506ccb34,Alice's Adventures in Wonderland,thing,0.04835524296405163,20
+4024506ccb34,Alice's Adventures in Wonderland,rabbit,0.07056800888586419,9
+4024506ccb34,Alice's Adventures in Wonderland,see,0.06502946467579357,10
+4024506ccb34,Alice's Adventures in Wonderland,character,0.06336204250461938,11
+4024506ccb34,Alice's Adventures in Wonderland,find,0.06113881294305379,12
+4024506ccb34,Alice's Adventures in Wonderland,world,0.05224589469679142,13
+4024506ccb34,Alice's Adventures in Wonderland,go,0.05057847252561722,14
+4024506ccb34,Alice's Adventures in Wonderland,look,0.050022665135225824,15
+4024506ccb34,Alice's Adventures in Wonderland,recommend,0.050022665135225824,16
+4024506ccb34,Alice's Adventures in Wonderland,many,0.04724362818326883,17
+4024506ccb34,Alice's Adventures in Wonderland,say,0.04724362818326883,18
+4024506ccb34,Alice's Adventures in Wonderland,free,0.04613201340248604,19
+4024506ccb34,Alice's Adventures in Wonderland,original,0.04279716906013765,20
 606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",character,0.2938903672214145,1
 606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",go,0.08706277409384752,2
 606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",three,0.07644745060551213,3
@@ -69,16 +69,16 @@ title_id,title,term,score,rank
 606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",think,0.06394876327247206,8
 606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",end,0.06292147390263317,9
 606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",plot,0.062407829217713706,10
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",know,0.06095250261044192,11
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",new,0.06018203558306274,12
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",write,0.05761381215846547,13
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",still,0.055388018523814496,14
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",happen,0.05521680362884135,15
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",jaime,0.05487543173758096,16
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",come,0.054703158943921894,17
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",see,0.05410390681151586,18
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",wait,0.05350465467910983,19
-606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",take,0.051878113176864894,20
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",new,0.06018203558306274,11
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",write,0.05761381215846547,12
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",still,0.055388018523814496,13
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",happen,0.05521680362884135,14
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",jaime,0.05487543173758096,15
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",come,0.054703158943921894,16
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",see,0.05410390681151586,17
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",take,0.051878113176864894,18
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",tyrion,0.05187072510065289,19
+606ec6f46d80,"A Feast for Crows (A Song of Ice and Fire, Book Four)",find,0.050850823807025984,20
 a5282a255ff3,The Wonderful Wizard of Oz,movie,0.25576610922340204,1
 a5282a255ff3,The Wonderful Wizard of Oz,dorothy,0.12479299988970204,2
 a5282a255ff3,The Wonderful Wizard of Oz,child,0.09743470827558173,3
@@ -97,8 +97,8 @@ a5282a255ff3,The Wonderful Wizard of Oz,character,0.049297322639431235,15
 a5282a255ff3,The Wonderful Wizard of Oz,tale,0.0481373856361505,16
 a5282a255ff3,The Wonderful Wizard of Oz,old,0.045817511629589025,17
 a5282a255ff3,The Wonderful Wizard of Oz,year,0.045817511629589025,18
-a5282a255ff3,The Wonderful Wizard of Oz,know,0.045237543127948664,19
-a5282a255ff3,The Wonderful Wizard of Oz,write,0.044657574626308295,20
+a5282a255ff3,The Wonderful Wizard of Oz,write,0.044657574626308295,19
+a5282a255ff3,The Wonderful Wizard of Oz,want,0.044657574626308295,20
 de33e994c1d8,Harry Potter and the Sorcerer's Stone,child,0.08825723658865453,1
 de33e994c1d8,Harry Potter and the Sorcerer's Stone,hogwarts,0.08250800679478149,2
 de33e994c1d8,Harry Potter and the Sorcerer's Stone,world,0.0748686994847931,3
@@ -111,11 +111,11 @@ de33e994c1d8,Harry Potter and the Sorcerer's Stone,year,0.06201570386508613,9
 de33e994c1d8,Harry Potter and the Sorcerer's Stone,wizard,0.060301971115791865,10
 de33e994c1d8,Harry Potter and the Sorcerer's Stone,school,0.05864179251491305,11
 de33e994c1d8,Harry Potter and the Sorcerer's Stone,see,0.05403613575118472,12
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,know,0.05376836500910749,13
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,kid,0.05157264492407422,14
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,movie,0.048359396019147474,15
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,old,0.048038071128654804,16
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,say,0.04659210912143777,17
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,magic,0.04573524274679063,18
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,friend,0.04552102615312885,19
-de33e994c1d8,Harry Potter and the Sorcerer's Stone,come,0.04423572659115815,20
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,kid,0.05157264492407422,13
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,movie,0.048359396019147474,14
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,old,0.048038071128654804,15
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,say,0.04659210912143777,16
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,magic,0.04573524274679063,17
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,friend,0.04552102615312885,18
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,come,0.04423572659115815,19
+de33e994c1d8,Harry Potter and the Sorcerer's Stone,enjoy,0.04364663095858825,20

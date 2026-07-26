@@ -44,6 +44,7 @@ from llm_report import (
     build_fallback_brief,
     calculate_stock_verdict,
 )
+from utils import REVIEW_BOILERPLATE_STOPWORDS, build_title_author_stopwords, term_is_excluded
 
 # Verdicts that map to the existing "good" (olive/approval) stamp colour;
 # everything else uses the existing default (terracotta/reservation) stamp
@@ -64,10 +65,18 @@ APPROVAL = "#6e7b4e"    # olive — positive sentiment
 RESERVE = "#a2472b"     # terracotta — negative sentiment
 BROWNS = ["#5c4033", "#6f4e37", "#8a5a2b", "#7b3f00", "#a0522d", "#933d1e", "#4a3826", "#8b5e3c"]
 
-ASPECT_ORDER = ["plot", "characters", "writing_style", "pacing", "value_price", "physical_quality"]
+# Literary aspects only -- value_price and physical_quality are excluded
+# from this app entirely, not just hidden: reviews are aggregated across
+# many different physical editions with no per-edition breakdown, so a
+# price/binding complaint is evidence about one specific printing, not
+# the book as a literary work, and a bookshop sets its own price
+# regardless of what a reviewer paid elsewhere. Reuses CONTENT_ASPECTS
+# from llm_report.py rather than a second hardcoded list, so the brief
+# and this chart can never disagree about which aspects exist.
+ASPECT_ORDER = CONTENT_ASPECTS
 ASPECT_LABEL = {
-    "plot": "Plot", "characters": "Characters", "writing_style": "Writing style",
-    "pacing": "Pacing", "value_price": "Value / price", "physical_quality": "Physical quality",
+    "plot": "Plot", "characters": "Characters",
+    "writing_style": "Writing style", "pacing": "Pacing",
 }
 LABELS = ["negative", "neutral", "positive"]
 
@@ -101,19 +110,33 @@ def load_data() -> dict:
         "stats": read("book_stats.csv"),
         "sentiment": read("sentiment_scores.csv"),
         "entities": read("entities_top_by_title.csv"),
+        # Raw per-mention entities (has review_id) -- needed to re-aggregate
+        # a filtered view; entities_top_by_title.csv above is already
+        # collapsed to the whole-book top 10 and can't be sliced by review.
+        "entities_raw": read("entities.csv"),
         "keybert": read("keywords_by_book.csv"),
         "tfidf": read("tfidf_top_terms.csv"),
+        # Per-review keyword candidates (not just the per-book ranking) --
+        # needed so the star-rating filter can re-aggregate KeyBERT's
+        # output for a subset of reviews without a new model call (see
+        # filtered_keybert_terms below).
+        "keywords_per_review": read("keywords.csv"),
+        # Per-sentence aspect tags, for the per-aspect quotation tabs.
+        "sentence_aspects": read("sentence_aspects.csv"),
     }
     rp = PROCESSED / "staff_pick_reports.csv"
     data["reports"] = pd.read_csv(rp) if rp.exists() else None
     data["reviews"] = pd.read_csv(
         PROCESSED / "reviews_selected.csv",
-        usecols=["review_id", "title_id", "rating", "review_text_clean"],
+        usecols=["review_id", "title_id", "rating", "review_text_clean", "review_text_normalized"],
     )
-    # Only needed for the fallback-brief path (see build_book_context call
-    # below) when a title has no pre-generated report row.
+    # title/authors/publisher/categories per title_id -- used for the
+    # fallback-brief path (build_book_context) and for building each
+    # book's title/author/publisher exclude set for the filtered TF-IDF
+    # and KeyBERT views (utils.build_title_author_stopwords).
     data["book_meta"] = pd.read_csv(
-        PROCESSED / "reviews_selected.csv", usecols=["title_id", "categories"]
+        PROCESSED / "reviews_selected.csv",
+        usecols=["title_id", "title", "authors", "publisher", "categories"],
     ).drop_duplicates("title_id")
     return data
 
@@ -148,6 +171,130 @@ def negative_content_aspect_count(sentiment: pd.DataFrame, title_id: str) -> int
         if len(labels) >= MIN_ASPECT_SUPPORT and net_sentiment(labels) < 0:
             count += 1
     return count
+
+
+STAR_BUCKETS = ["All reviews", "1-2 stars", "3 stars", "4-5 stars"]
+
+
+def bucket_mask(reviews: pd.DataFrame, bucket: str) -> pd.Series:
+    """Boolean mask over `reviews` for the selected star-rating bucket."""
+    if bucket == "1-2 stars":
+        return reviews["rating"] <= 2
+    if bucket == "3 stars":
+        return reviews["rating"] == 3
+    if bucket == "4-5 stars":
+        return reviews["rating"] >= 4
+    return pd.Series(True, index=reviews.index)  # "All reviews"
+
+
+@st.cache_data
+def filtered_aspect_table(sentiment: pd.DataFrame, review_ids: frozenset, title_id: str) -> pd.DataFrame:
+    """
+    Aspect sentiment restricted to a subset of review_ids (the active
+    star-rating bucket for this book). Cached on (title_id, review_ids)
+    -- review_ids is a frozenset so it hashes, letting Streamlit skip
+    recomputation when the same book+bucket combination recurs.
+    """
+    book = sentiment[(sentiment.title_id == title_id) & (sentiment.review_id.isin(review_ids))]
+    rows = []
+    for aspect in CONTENT_ASPECTS:
+        labels = book.loc[book.aspect == aspect, "sentiment_label"]
+        rows.append({"aspect": ASPECT_LABEL[aspect], "net": net_sentiment(labels), "mentions": int(len(labels))})
+    return pd.DataFrame(rows)
+
+
+@st.cache_data
+def filtered_keybert_terms(keywords_per_review: pd.DataFrame, review_ids: frozenset,
+                           title_id: str, title_author_map: dict, top_n: int = 10) -> pd.DataFrame:
+    """
+    Re-aggregate KeyBERT's per-review output for a filtered subset of
+    reviews -- no model call needed, since KeyBERT already scored every
+    review once (keywords.csv); filtering only changes which rows go
+    into rank_keywords()'s frequency/word-count/score ranking. This is
+    exactly why keywords.csv (the per-review table) is loaded alongside
+    keywords_by_book.csv -- the whole-book ranking can't be sliced after
+    the fact, but the per-review candidates can be re-aggregated for any
+    subset cheaply.
+    """
+    from keyword_extraction import rank_keywords
+
+    subset = keywords_per_review[
+        (keywords_per_review.title_id == title_id) & (keywords_per_review.review_id.isin(review_ids))
+    ]
+    if subset.empty:
+        return pd.DataFrame(columns=["title_id", "term", "score", "rank"])
+    return rank_keywords(subset, top_n=top_n, title_author_map=title_author_map)
+
+
+@st.cache_data
+def filtered_tfidf_terms(reviews: pd.DataFrame, review_ids: frozenset, title_id: str,
+                         title_author_map: dict, top_n: int = 10) -> pd.DataFrame:
+    """
+    Live TF-IDF refit restricted to the active star-rating bucket --
+    across ALL SIX books, not just the one being displayed. TF-IDF's IDF
+    weighting only means anything when comparing multiple documents;
+    refitting on a single book's filtered subset alone would degenerate
+    to plain term frequency, losing exactly the "distinctive to this
+    book" signal that makes TF-IDF worth showing. Cheap (sklearn, no
+    model) even refit on every filter change; cached per (bucket,
+    title_id) so re-selecting the same book+bucket skips recomputing.
+
+    Reviews with no text in this bucket (e.g. a book with zero 1-2-star
+    reviews) get an empty document, which TfidfVectorizer handles as an
+    all-zero row rather than an error.
+    """
+    from sklearn.feature_extraction.text import TfidfVectorizer
+
+    from representation import MIN_DF, NGRAM_RANGE
+
+    subset = reviews[reviews.review_id.isin(review_ids)]
+    docs = (
+        subset.groupby("title_id")["review_text_normalized"]
+        .apply(lambda s: " ".join(s.fillna("").astype(str)))
+        .reindex(reviews["title_id"].unique(), fill_value="")
+    )
+    if docs.eq("").all():
+        return pd.DataFrame(columns=["title_id", "term", "score", "rank"])
+
+    vectorizer = TfidfVectorizer(ngram_range=NGRAM_RANGE, min_df=1)
+    matrix = vectorizer.fit_transform(docs)
+    terms = vectorizer.get_feature_names_out()
+
+    if title_id not in docs.index:
+        return pd.DataFrame(columns=["title_id", "term", "score", "rank"])
+    row_idx = docs.index.get_loc(title_id)
+    dense = matrix[row_idx].toarray().ravel()
+    exclude = REVIEW_BOILERPLATE_STOPWORDS | title_author_map.get(title_id, set())
+
+    rows, rank = [], 0
+    for idx in dense.argsort()[::-1]:
+        if dense[idx] <= 0:
+            break
+        term = terms[idx]
+        if term_is_excluded(term, exclude):
+            continue
+        rank += 1
+        rows.append({"title_id": title_id, "term": term, "score": float(dense[idx]), "rank": rank})
+        if rank >= top_n:
+            break
+    return pd.DataFrame(rows)
+
+
+@st.cache_data
+def filtered_entities(entities_raw: pd.DataFrame, review_ids: frozenset, title_id: str,
+                      title_author_map: dict, top_n: int = 10) -> pd.DataFrame:
+    """
+    Re-aggregate NER's per-mention output for a filtered subset of
+    reviews -- no spaCy call needed, entities.csv already has every
+    mention; filtering only changes which rows go into
+    ner.top_entities_by_title()'s normalization/count/rank logic.
+    """
+    from ner import top_entities_by_title
+
+    subset = entities_raw[(entities_raw.title_id == title_id) & (entities_raw.review_id.isin(review_ids))]
+    if subset.empty:
+        return pd.DataFrame(columns=["title_id", "mention_count", "entity_text", "entity_type", "type_group"])
+    return top_entities_by_title(subset, top_n=top_n, title_author_map=title_author_map)
 
 
 @st.cache_data
@@ -196,15 +343,83 @@ def sentiment_chart(df: pd.DataFrame):
 
 
 def rating_chart(ratings: pd.Series):
-    df = ratings.value_counts().rename_axis("stars").reset_index(name="count").sort_values("stars")
-    return (
+    """
+    Star counts, ordered 1-5, with a count+% label on each bar.
+
+    This dataset's ratings are heavily skewed (a typical title is ~80%
+    five-star), so the 1-3 star bars can be a few pixels tall next to a
+    five-star bar filling the chart -- labels placed directly above each
+    bar's own (tiny) height would collide into an unreadable cluster near
+    the axis. `label_y` decouples label placement from the bar's true
+    height: labels never sit lower than a small fixed fraction of the
+    tallest bar, so they stay legible regardless of skew, while the bars
+    themselves still encode the real values accurately.
+    """
+    total = len(ratings)
+    counts = ratings.value_counts().reindex([1, 2, 3, 4, 5], fill_value=0).astype(int)
+    df = counts.rename_axis("stars").reset_index(name="count")
+    df["pct"] = df["count"] / total if total else 0
+    # Two-line label (count, then %) via Vega-Lite's lineBreak, not one long
+    # inline string -- five ~11-character labels ("2,952 (81%)") packed into
+    # five narrow ordinal columns overlap each other horizontally at any
+    # reasonable chart width; splitting into two short lines halves the
+    # width each label actually needs. Built with vectorized string ops,
+    # not df.apply(axis=1): apply(axis=1) silently upcasts an entire mixed-
+    # dtype row (int `count` + float `pct`) to float, turning "2,952" into
+    # "2,952.0" in the label -- an easy, easy-to-miss pandas gotcha.
+    df["label"] = df["count"].map("{:,}".format) + "\n(" + (df["pct"] * 100).round().astype(int).astype(str) + "%)"
+    floor = max(df["count"].max() * 0.11, 1)
+    df["label_y"] = df["count"].clip(lower=floor)
+
+    bars = (
         alt.Chart(df).mark_bar(color=LEATHER, cornerRadius=2, size=34)
         .encode(
-            x=alt.X("stars:O", title="Stars", axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
+            x=alt.X("stars:O", title="Stars", sort=[1, 2, 3, 4, 5],
+                    axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
             y=alt.Y("count:Q", title="Reviews", axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
-            tooltip=[alt.Tooltip("stars:O"), alt.Tooltip("count:Q", format=",")],
+            tooltip=[alt.Tooltip("stars:O", title="Stars"), alt.Tooltip("count:Q", title="Reviews", format=","),
+                     alt.Tooltip("pct:Q", title="Share", format=".1%")],
         )
-        .properties(height=200, background=PARCHMENT).configure_view(strokeWidth=0)
+    )
+    labels = alt.Chart(df).mark_text(
+        dy=-14, lineHeight=13, font="Georgia, serif", fontSize=11, color=BODY, lineBreak="\n",
+    ).encode(
+        x=alt.X("stars:O", sort=[1, 2, 3, 4, 5]), y=alt.Y("label_y:Q"), text="label:N",
+    )
+    return (bars + labels).properties(height=210, width=320, background=PARCHMENT).configure_view(strokeWidth=0)
+
+
+TYPE_GROUP_COLOR = {"People": BROWNS[0], "Places": BROWNS[2], "Other": BROWNS[4]}
+
+
+def entity_bar_chart(entities: pd.DataFrame):
+    """
+    Grouped ranked bar chart of named entities -- replaces the NER word
+    cloud with something character names read more precisely as (exact
+    spelling matters for a name; a cloud's size-by-frequency layout
+    doesn't), grouped by type (People / Places / Other) per the request
+    to organise entities by useful type rather than one flat list.
+    """
+    df = entities.copy()
+    df["order"] = df["type_group"].map({"People": 0, "Places": 1, "Other": 2}).fillna(3)
+    df = df.sort_values(["order", "mention_count"], ascending=[True, False])
+    label_order = df["entity_text"].tolist()
+
+    return (
+        alt.Chart(df)
+        .mark_bar(cornerRadius=2, height=14)
+        .encode(
+            y=alt.Y("entity_text:N", sort=label_order, title=None,
+                    axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=13)),
+            x=alt.X("mention_count:Q", title="Mentions",
+                    axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
+            color=alt.Color("type_group:N", scale=alt.Scale(domain=list(TYPE_GROUP_COLOR), range=list(TYPE_GROUP_COLOR.values())),
+                            legend=alt.Legend(title=None, labelFont="Georgia, serif", orient="top")),
+            tooltip=[alt.Tooltip("entity_text:N", title="Entity"), alt.Tooltip("type_group:N", title="Type"),
+                     alt.Tooltip("mention_count:Q", title="Mentions", format=",")],
+        )
+        .properties(height=max(160, 26 * len(df)), background=PARCHMENT)
+        .configure_view(strokeWidth=0)
     )
 
 
@@ -258,6 +473,10 @@ def inject_css():
       [data-testid="stMetricLabel"] {{ color:{MUTED}; }}
       blockquote, .voice {{ font-style:italic; color:{BODY}; border-left:2px solid {GILT};
         padding-left:1rem; margin:.4rem 0; }}
+      .filter-banner {{ background:{CARD}; border:1px dashed {RULE}; border-radius:4px;
+        padding:.7rem 1.1rem; margin:1.2rem 0; font-size:.95rem; color:{BODY}; }}
+      .filter-banner b {{ color:{LEATHER}; }}
+      .empty-state {{ color:{MUTED}; font-style:italic; padding:.6rem 0; }}
     </style>
     """, unsafe_allow_html=True)
 
@@ -292,6 +511,10 @@ except FileNotFoundError as exc:
     st.stop()
 
 stats = data["stats"].sort_values("review_count", ascending=False)
+# Built once per run (cheap, pure pandas) -- shared by the filtered TF-IDF,
+# KeyBERT and NER re-aggregation views below, so each book's title/author/
+# publisher exclude set is computed only once, not once per chart.
+title_author_map = build_title_author_stopwords(data["book_meta"])
 
 with st.sidebar:
     st.markdown(f"<div style='font-family:Playfair Display,serif;font-size:1.5rem;color:{INK};'>The Reading Room</div>", unsafe_allow_html=True)
@@ -348,6 +571,24 @@ k4.metric(
         "disagreement among readers, independent of whether the average is good or bad."
     ),
 )
+
+# --- Review filter -- everything below this point that can respond to it does ---
+st.markdown("<hr style='margin:1.4rem 0 .6rem;'>", unsafe_allow_html=True)
+f1, f2 = st.columns([2, 3])
+with f1:
+    bucket = st.radio("Filter reviews by rating", STAR_BUCKETS, horizontal=True, label_visibility="collapsed")
+mask = bucket_mask(book_reviews, bucket)
+subset_review_ids = frozenset(book_reviews.loc[mask, "review_id"])
+subset_size = len(subset_review_ids)
+with f2:
+    st.markdown(
+        f"<div class='filter-banner'>Showing <b>{subset_size:,}</b> of {int(row.review_count):,} reviews "
+        f"({subset_size / row.review_count:.0%}) &mdash; <b>{bucket}</b>. The KPIs above are always "
+        "whole-book; the aspect chart, themes, and quotes below reflect this filter.</div>",
+        unsafe_allow_html=True,
+    )
+THIN_FILTER_FLOOR = 30
+filter_is_thin = 0 < subset_size < THIN_FILTER_FLOOR
 
 # --- The staff pick ---
 chapter("I", "The bookseller's brief")
@@ -406,7 +647,17 @@ with left:
             st.markdown(f"- {reason}")
 with right:
     st.markdown(f"<div style='color:{MUTED};font-style:italic;margin-bottom:.3rem;'>Where approval turns to reservation</div>", unsafe_allow_html=True)
-    st.altair_chart(sentiment_chart(aspect_table(data["sentiment"], title_id)), width='stretch')
+    aspects_here = (
+        aspect_table(data["sentiment"], title_id) if bucket == "All reviews"
+        else filtered_aspect_table(data["sentiment"], subset_review_ids, title_id)
+    )
+    if aspects_here["mentions"].ge(MIN_ASPECT_SUPPORT).any():
+        st.altair_chart(sentiment_chart(aspects_here), width='stretch')
+    else:
+        st.markdown(
+            "<div class='empty-state'>Not enough tagged sentences in this filter to show "
+            "reliable aspect sentiment.</div>", unsafe_allow_html=True,
+        )
     st.caption(
         "Each bar is net sentiment for that aspect: the % of tagged sentences read as positive "
         "('approval') minus the % read as negative ('reservation'), on a −100 to +100 scale, with "
@@ -414,46 +665,92 @@ with right:
         f"(at least {MIN_ASPECT_SUPPORT}) are shown -- the same floor the brief on the left uses -- "
         "so a title can show fewer than six bars, and this chart never disagrees with what the "
         "brief says about which aspects are reliable."
+        + (f" This view reflects the **{bucket}** filter above." if bucket != "All reviews" else "")
     )
 
-# --- Themes + characters (word clouds) ---
+# --- Themes + characters ---
 chapter("II", "The words readers use")
+if bucket != "All reviews":
+    st.caption(f"Reflects the **{bucket}** filter above.")
 c1, c2 = st.columns(2, gap="large")
 with c1:
     st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Themes &amp; phrases (KeyBERT)</div>", unsafe_allow_html=True)
-    kb = data["keybert"][data["keybert"].title_id == title_id]
+    kb = (
+        data["keybert"][data["keybert"].title_id == title_id] if bucket == "All reviews"
+        else filtered_keybert_terms(data["keywords_per_review"], subset_review_ids, title_id, title_author_map)
+    )
     if len(kb):
         freqs = dict(zip(kb["term"], kb["score"].clip(lower=0.01)))
         st.image(wordcloud_png(freqs), width='stretch')
+    else:
+        st.markdown("<div class='empty-state'>No themes surfaced in this filter.</div>", unsafe_allow_html=True)
 with c2:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Cast &amp; places (spaCy NER)</div>", unsafe_allow_html=True)
-    ent = data["entities"][data["entities"].title_id == title_id]
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Cast &amp; places (spaCy NER), grouped by type</div>", unsafe_allow_html=True)
+    ent = (
+        data["entities"][data["entities"].title_id == title_id] if bucket == "All reviews"
+        else filtered_entities(data["entities_raw"], subset_review_ids, title_id, title_author_map)
+    )
     if len(ent):
-        freqs = dict(zip(ent["entity_text"], ent["mention_count"]))
-        st.image(wordcloud_png(freqs, seed=3), width='stretch')
+        st.altair_chart(entity_bar_chart(ent), width='stretch')
+    else:
+        st.markdown("<div class='empty-state'>No named entities surfaced in this filter.</div>", unsafe_allow_html=True)
+    st.caption("Mention count shows how often readers name something -- not whether they liked it. Pair with the sentiment chart, not read alone.")
 
 # --- Two ways of reading (TF-IDF vs KeyBERT) ---
 chapter("III", "Two ways of reading the same shelf")
-st.markdown(f"<div style='color:{MUTED};font-style:italic;margin-bottom:.4rem;'>Bag-of-Words (TF-IDF) beside embeddings (KeyBERT) — the same reviews, two lenses.</div>", unsafe_allow_html=True)
+st.markdown(
+    f"<div style='color:{MUTED};font-style:italic;margin-bottom:.4rem;'>"
+    "TF-IDF highlights distinctive vocabulary, while KeyBERT aims to preserve meaningful phrases "
+    "&mdash; the same reviews, two lenses, deliberately kept different rather than converging on "
+    "the same short list of generic words.</div>",
+    unsafe_allow_html=True,
+)
+if bucket == "All reviews":
+    tfidf = data["tfidf"][data["tfidf"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
+    keybert = data["keybert"][data["keybert"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
+else:
+    tfidf = filtered_tfidf_terms(data["reviews"], subset_review_ids, title_id, title_author_map).sort_values("rank")["term"].tolist()
+    keybert = filtered_keybert_terms(data["keywords_per_review"], subset_review_ids, title_id, title_author_map).sort_values("rank")["term"].tolist()
+    st.caption(f"Reflects the **{bucket}** filter above.")
 t1, t2 = st.columns(2, gap="large")
-tfidf = data["tfidf"][data["tfidf"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
-keybert = data["keybert"][data["keybert"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
-t1.markdown(f"**TF-IDF** &nbsp;<span style='color:{MUTED}'>· single salient words</span>", unsafe_allow_html=True)
-t1.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in tfidf), unsafe_allow_html=True)
-t2.markdown(f"**KeyBERT** &nbsp;<span style='color:{MUTED}'>· meaningful phrases</span>", unsafe_allow_html=True)
-t2.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in keybert), unsafe_allow_html=True)
+t1.markdown(f"**TF-IDF** &nbsp;<span style='color:{MUTED}'>· corpus-relative, transparent</span>", unsafe_allow_html=True)
+t1.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in tfidf) or f"<span class='empty-state'>No distinctive terms in this filter.</span>", unsafe_allow_html=True)
+t2.markdown(f"**KeyBERT** &nbsp;<span style='color:{MUTED}'>· richer, meaningful phrases</span>", unsafe_allow_html=True)
+t2.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in keybert) or f"<span class='empty-state'>No themes surfaced in this filter.</span>", unsafe_allow_html=True)
 
 # --- Voices + ratings ledger ---
 chapter("IV", "Voices & the ledger")
 v1, v2 = st.columns([3, 2], gap="large")
 with v1:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>A few voices from the reviews</div>", unsafe_allow_html=True)
-    for txt in book_reviews["review_text_clean"].dropna().head(3):
-        snippet = txt[:220].rsplit(" ", 1)[0]
-        st.markdown(f"<div class='voice'>“{snippet}…”</div>", unsafe_allow_html=True)
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Voices from the reviews, by aspect</div>", unsafe_allow_html=True)
+    if bucket != "All reviews":
+        st.caption(f"Reflects the **{bucket}** filter above.")
+    book_sentences = data["sentence_aspects"][
+        (data["sentence_aspects"].title_id == title_id) & (data["sentence_aspects"].review_id.isin(subset_review_ids))
+    ]
+    tabs = st.tabs([ASPECT_LABEL[a] for a in CONTENT_ASPECTS])
+    for aspect, tab in zip(CONTENT_ASPECTS, tabs):
+        with tab:
+            quotes = book_sentences.loc[book_sentences.aspect == aspect, "sentence_text"].dropna()
+            quotes = quotes[quotes.str.len() > 15].drop_duplicates()
+            if quotes.empty:
+                st.markdown(
+                    "<div class='empty-state'>No quotations tagged for this aspect in the current filter.</div>",
+                    unsafe_allow_html=True,
+                )
+            else:
+                for txt in quotes.sample(min(3, len(quotes)), random_state=7):
+                    snippet = txt.strip()[:220].rsplit(" ", 1)[0]
+                    st.markdown(f"<div class='voice'>“{snippet}…”</div>", unsafe_allow_html=True)
 with v2:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>How the stars fell</div>", unsafe_allow_html=True)
+    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>How the stars fell (whole book)</div>", unsafe_allow_html=True)
     st.altair_chart(rating_chart(book_reviews["rating"]), width='stretch')
+    five_star_share = (book_reviews["rating"] == 5).mean()
+    st.caption(
+        f"{int(row.review_count):,} reviews in total; {five_star_share:.0%} are five-star. "
+        "Always the whole-book distribution, not the filter above, so it stays a stable reference "
+        "point regardless of which subset is being examined elsewhere on the page."
+    )
 
 # --- The measure of the machine (evaluation) ---
 chapter("V", "The measure of the machine")

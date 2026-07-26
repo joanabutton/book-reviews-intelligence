@@ -35,12 +35,53 @@ optionally takes a `title_author_map` (see `utils.build_title_author_stopwords`)
 and drops any entity mention where every one of its words is the book's
 own title/author -- so "Harry Potter" and "J.K. Rowling" are dropped,
 while "Hogwarts", "Hagrid" and "Ron" (genuinely distinctive) survive.
+
+Normalization: the same entity, counted as several different strings
+------------------------------------------------------------------------
+spaCy's span boundaries and type assignment are inconsistent enough that
+the SAME real-world mention gets fragmented across several distinct rows
+if entity_text is grouped on verbatim (case-sensitive) equality. Found in
+this project's own data:
+
+- Leading-article inconsistency: "the White Witch" (83 mentions) vs
+  "White Witch"; "the Wizard of Oz" (36) vs "The Wizard of Oz" (50) --
+  spaCy sometimes includes the article in the span, sometimes not, for
+  the same underlying reference.
+- Casing variants: "A Feast for Crows" / "A FEAST FOR CROWS" / "A Feast
+  For Crows" / "A Feast of Crows" all counted separately, each diluting
+  the others' true mention count.
+- Type inconsistency for identical text: "A Feast for Crows" tagged ORG
+  in some mentions, WORK_OF_ART in others -- the same string reported
+  twice under different type columns.
+- Malformed short fragments: bare 2-letter tokens like "HP" (79), "UK"
+  (67), "US" (38), "JK" (7) -- almost never a useful character/place
+  signal for a bookshop, mostly abbreviations or unrelated real-world
+  place codes.
+
+`top_entities_by_title` now normalizes before counting: strips a leading
+article, groups case-insensitively (picking the most frequent exact
+casing as the display form), resolves type by majority vote across all
+of that entity's mentions, and drops fragments of 2 characters or fewer.
+Also assigns a coarse ENTITY_TYPE_GROUP ("People" / "Places" / "Other")
+for grouped display, since a flat list mixing Ron, Hogwarts and "A
+Storm of Swords" together is harder to scan than three short grouped
+lists.
+
+Frequency is not sentiment
+------------------------------
+A high mention count means readers talk about this entity often -- it
+says nothing about whether they like it. "Cersei" appearing frequently
+in a Feast for Crows review does not mean readers like or dislike
+Cersei; pair this table with the aspect-sentiment view, never read
+mention count alone as an opinion signal.
 """
+
+import re
 
 import pandas as pd
 import spacy
 
-from utils import build_title_author_stopwords, term_is_excluded
+from utils import REVIEW_BOILERPLATE_STOPWORDS, build_title_author_stopwords, term_is_excluded
 
 MODEL_NAME = "en_core_web_sm"
 
@@ -51,6 +92,28 @@ BATCH_SIZE = 200
 # Labels worth keeping for a "characters/places/orgs mentioned" report.
 # DATE, CARDINAL, ORDINAL, MONEY, etc. are dropped as noise.
 ENTITY_TYPES_KEPT = {"PERSON", "GPE", "LOC", "ORG", "WORK_OF_ART"}
+
+# Coarse grouping for display -- "group entities by useful type" reads
+# more easily as three short lists (who / where / other) than one long
+# flat ranking mixing characters, places and book titles together.
+ENTITY_TYPE_GROUP = {
+    "PERSON": "People",
+    "GPE": "Places",
+    "LOC": "Places",
+    "ORG": "Other",
+    "WORK_OF_ART": "Other",
+}
+
+# Drop entity text this short after normalization -- almost always a bare
+# abbreviation (HP, UK, US, JK) rather than a genuine character/place.
+MIN_ENTITY_LENGTH = 3
+
+_LEADING_ARTICLE_RE = re.compile(r"^(the|a|an)\s+", re.IGNORECASE)
+
+
+def _normalize_entity_text(text: str) -> str:
+    """Strip a leading article spaCy inconsistently includes in the span."""
+    return _LEADING_ARTICLE_RE.sub("", str(text)).strip()
 
 _nlp = None  # lazy-loaded so importing this module doesn't force a model load
 
@@ -101,6 +164,15 @@ def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10,
     times was Hogwarts typed", which is the number the staff-pick report
     actually wants.
 
+    Normalizes before counting (see the module docstring for the concrete
+    duplicates this catches): strips a leading article, groups
+    case-insensitively, and resolves entity_type by majority vote across
+    all of an entity's mentions -- so "the White Witch"/"White Witch" and
+    "A Feast for Crows" (ORG)/"A Feast for Crows" (WORK_OF_ART) each
+    become one row with one combined count, not two diluted ones. Also
+    drops fragments of MIN_ENTITY_LENGTH characters or fewer (bare
+    abbreviations like "HP", "UK").
+
     `title_author_map` (title_id -> exclude word set, from
     `utils.build_title_author_stopwords`) drops entities that are just
     the book's own title/author -- e.g. "Harry Potter", "J.K. Rowling" --
@@ -108,14 +180,45 @@ def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10,
     construction and are not a finding. Pass None to skip this filter
     (kept optional so existing callers/tests that don't have a reviews
     frame handy still work unchanged).
+
+    Output columns: title_id, entity_text, entity_type, type_group,
+    mention_count.
     """
-    per_review = entities.drop_duplicates(["title_id", "review_id", "entity_text", "entity_type"])
+    per_review = entities.copy()
+    per_review["entity_text"] = per_review["entity_text"].map(_normalize_entity_text)
+    per_review = per_review[per_review["entity_text"].str.len() > MIN_ENTITY_LENGTH]
+    per_review["_key"] = per_review["entity_text"].str.lower()
+
+    # One row per (review, normalized entity) -- collapses same-review
+    # repeats AND same-review casing/type variants into a single mention.
+    per_review = per_review.drop_duplicates(["title_id", "review_id", "_key"])
+
     counts = (
-        per_review.groupby(["title_id", "entity_text", "entity_type"])
+        per_review.groupby(["title_id", "_key"])
         .size()
         .reset_index(name="mention_count")
-        .sort_values(["title_id", "mention_count"], ascending=[True, False])
     )
+    # Display form = the most frequent exact casing for that key; display
+    # type = the most frequent entity_type for that key (majority vote).
+    display_form = per_review.groupby(["title_id", "_key"])["entity_text"].agg(lambda s: s.value_counts().idxmax())
+    display_type = per_review.groupby(["title_id", "_key"])["entity_type"].agg(lambda s: s.value_counts().idxmax())
+
+    counts = (
+        counts.merge(display_form.rename("display_text"), on=["title_id", "_key"])
+        .merge(display_type.rename("entity_type"), on=["title_id", "_key"])
+        .drop(columns="_key")
+        .rename(columns={"display_text": "entity_text"})
+    )
+    counts["type_group"] = counts["entity_type"].map(ENTITY_TYPE_GROUP).fillna("Other")
+    counts = counts.sort_values(["title_id", "mention_count"], ascending=[True, False])
+
+    # Same generic review/retail-platform boilerplate excluded from TF-IDF
+    # and KeyBERT (utils.REVIEW_BOILERPLATE_STOPWORDS) applies here too --
+    # "Kindle" and "Amazon" are entities spaCy genuinely detects (GPE/ORG),
+    # but they're retail-platform noise, not a character or place in the
+    # book, and nothing previously stopped them appearing in this list.
+    keep = [not term_is_excluded(row.entity_text, REVIEW_BOILERPLATE_STOPWORDS) for row in counts.itertuples(index=False)]
+    counts = counts[keep]
 
     if title_author_map:
         keep = [

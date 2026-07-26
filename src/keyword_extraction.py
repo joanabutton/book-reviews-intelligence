@@ -50,6 +50,36 @@ unified to top_n=15 for the single shared pass; since KeyBERT already
 returns results ranked highest-score-first, a top-10 view is just the
 first 10 rows of the top-15 result, so nothing downstream loses
 information.
+
+Favouring multi-word phrases
+--------------------------------
+Two changes make KeyBERT's output visibly different from the TF-IDF
+baseline (the point of running both -- Bag-of-Words vs. embeddings) --
+rather than both converging on the same short list of generic unigrams
+once boilerplate is excluded from both:
+
+1. `keyphrase_ngram_range=(1, 3)` (was (1, 2)) lets genuinely coherent
+   three-word phrases form, not just pairs.
+2. KeyBERT's own MMR (maximal marginal relevance) re-selection is turned
+   on (`use_mmr=True, diversity=0.4`), which penalises near-duplicate
+   candidates -- previously this project's own top-terms lists for some
+   titles were dominated by five near-identical variants of the same
+   root word (e.g. Narnia's list included "chronicles narnia", "world
+   narnia", "land narnia", "called narnia", "narnia children" -- one
+   idea, five slots).
+3. `rank_keywords()` (the per-book/per-subset aggregation) sorts by
+   (frequency, word count, score) rather than (frequency, score) alone --
+   a tie-break that prefers a two- or three-word phrase over a unigram
+   when they were raised about equally often, which is what actually
+   makes the reported list read as phrases rather than single words.
+
+`rank_keywords()` is deliberately factored out as its own function
+(rather than inlined in extract_keywords_per_book) so the Streamlit
+dashboard's star-rating filter can call the exact same aggregation logic
+over a FILTERED SUBSET of the already-computed keywords.csv -- no model
+call needed to support the filter, since KeyBERT has already scored
+every review once; filtering only changes which rows go into the
+aggregation.
 """
 import time
 
@@ -104,9 +134,11 @@ def extract_keywords(reviews: pd.DataFrame, top_n: int = 15,
 
         batch_results = kw_model.extract_keywords(
             texts,
-            keyphrase_ngram_range=(1, 2),  # unigrams + bigrams, matches the TF-IDF baseline
+            keyphrase_ngram_range=(1, 3),  # unigrams through trigrams -- see module docstring
             stop_words=exclude,
             top_n=top_n,
+            use_mmr=True,
+            diversity=0.4,  # penalise near-duplicate candidates (e.g. "X narnia", "Y narnia", ...)
         )
         for review_id, keywords in zip(review_ids, batch_results):
             for rank, (keyword, score) in enumerate(keywords, start=1):
@@ -128,6 +160,57 @@ def extract_keywords(reviews: pd.DataFrame, top_n: int = 15,
     return pd.DataFrame(rows)
 
 
+def rank_keywords(per_review: pd.DataFrame, top_n: int = 15,
+                   title_author_map: dict | None = None) -> pd.DataFrame:
+    """
+    Aggregate a per-review keyword table into a ranked list, one ranking
+    per title_id present in `per_review`.
+
+    Takes ANY subset of the per-review table -- the whole corpus, one
+    book, or (this is the point) a star-rating-filtered slice of one
+    book's reviews -- since KeyBERT has already scored every review once;
+    filtering which rows go into this aggregation needs no new model call.
+
+    Ranks by (frequency desc, word count desc, mean score desc): frequency
+    first (how many reviews raised the term), then a preference for
+    multi-word phrases when frequency is comparable, then score to break
+    remaining ties. See the module docstring for why the multi-word
+    preference matters.
+
+    Defence in depth: extract_keywords() already excludes book
+    self-reference and boilerplate before candidates are even formed, but
+    this re-checks every surviving term against the same exclude set
+    before ranking -- protects against any KeyBERT-internal step (its MMR
+    re-selection) returning a candidate that bypassed the upstream filter
+    for reasons specific to a library version, without silently trusting
+    a third-party internal to be watertight. `title_author_map` is
+    optional so this can also rank a table with no title_id column at all
+    (e.g. already restricted to a single book upstream).
+    """
+    agg = (
+        per_review.groupby(["title_id", "keyword"])
+        .agg(score=("score", "mean"), freq=("keyword", "count"))
+        .reset_index()
+    )
+    agg["word_count"] = agg["keyword"].str.split().str.len()
+
+    rows = []
+    for title_id, group in agg.groupby("title_id"):
+        if title_author_map is not None:
+            exclude = REVIEW_BOILERPLATE_STOPWORDS | title_author_map.get(title_id, set())
+            group = group[~group["keyword"].apply(lambda term: term_is_excluded(term, exclude))]
+        top = group.sort_values(["freq", "word_count", "score"], ascending=False).head(top_n)
+        for rank, (_, r) in enumerate(top.iterrows(), start=1):
+            rows.append({
+                "title_id": title_id,
+                "term":     r["keyword"],
+                "score":    round(float(r["score"]), 4),
+                "rank":     rank,
+            })
+
+    return pd.DataFrame(rows)
+
+
 def extract_keywords_per_book(reviews: pd.DataFrame, top_n: int = 15,
                                text_col: str = TEXT_COL,
                                per_review: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -142,48 +225,18 @@ def extract_keywords_per_book(reviews: pd.DataFrame, top_n: int = 15,
     yields many near-equally-close candidates.
 
     Instead, this aggregates the per-review results (each review a
-    natural, self-contained unit of text) by frequency (how many reviews
-    raised the term) and mean score across each book's reviews. Column is
+    natural, self-contained unit of text) via rank_keywords(). Column is
     named 'term' (not 'keyword') to match tfidf_top_terms.csv for
     like-for-like comparison with representation.py's TF-IDF baseline.
 
     Pass `per_review` if it's already been computed (e.g. by the
     __main__ block, so the corpus isn't scanned twice) -- otherwise it's
     computed here via extract_keywords(), for standalone use.
-
-    Defence in depth: extract_keywords() already excludes book
-    self-reference and boilerplate before candidates are even formed, but
-    this aggregation step re-checks every surviving term against the same
-    per-book exclude set before ranking. Not redundant paranoia -- it
-    protects against any KeyBERT-internal step (e.g. its MMR diversity
-    re-selection) returning a candidate that bypassed the upstream
-    stop_words filter for reasons specific to a library version, without
-    silently trusting a third-party internal to be watertight.
     """
     if per_review is None:
         per_review = extract_keywords(reviews, top_n=top_n, text_col=text_col)
     title_author_map = build_title_author_stopwords(reviews)
-
-    agg = (
-        per_review.groupby(["title_id", "keyword"])
-        .agg(score=("score", "mean"), freq=("keyword", "count"))
-        .reset_index()
-    )
-
-    rows = []
-    for title_id, group in agg.groupby("title_id"):
-        exclude = REVIEW_BOILERPLATE_STOPWORDS | title_author_map.get(title_id, set())
-        group = group[~group["keyword"].apply(lambda term: term_is_excluded(term, exclude))]
-        top = group.sort_values(["freq", "score"], ascending=False).head(top_n)
-        for rank, (_, r) in enumerate(top.iterrows(), start=1):
-            rows.append({
-                "title_id": title_id,
-                "term":     r["keyword"],
-                "score":    round(float(r["score"]), 4),
-                "rank":     rank,
-            })
-
-    return pd.DataFrame(rows)
+    return rank_keywords(per_review, top_n=top_n, title_author_map=title_author_map)
 
 
 if __name__ == "__main__":

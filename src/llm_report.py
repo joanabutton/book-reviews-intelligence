@@ -23,14 +23,32 @@ Two decisions are deliberately NOT left to the LLM
    function with no model in the loop at all. It is a decision HEURISTIC
    stated as such, not a claim of objective truth -- see its docstring.
 
-Literary content vs edition/product quality
------------------------------------------------
-CONTENT_ASPECTS (plot, characters, writing_style, pacing) describe the
-book itself. EDITION_ASPECTS (value_price, physical_quality) describe a
-specific printing, seller or delivery -- a paperback falling apart says
-nothing about the writing. The brief keeps these separate throughout,
-per the brief's own instruction not to blend literary and edition
-findings into one claim.
+Literary content only -- no edition, price, or delivery findings
+---------------------------------------------------------------------
+The sentiment pipeline (sentiment.py) tags six aspects, but this report
+only ever surfaces four: CONTENT_ASPECTS (plot, characters, writing_style,
+pacing). value_price and physical_quality are deliberately excluded
+end to end -- not just hidden in the UI, never computed into `facts`,
+never passed to the LLM, never part of the fallback brief. Two reasons,
+both about what this report is FOR (helping a bookshop decide whether to
+stock a title):
+
+1. These reviews are aggregated across many different physical editions
+   of the same book (hardcover, paperback, audiobook, large print --
+   see collapse_to_canonical_titles() in data_prep.py) with no per-edition
+   breakdown retained. A complaint like "this paperback fell apart" is
+   evidence about one specific printing, not the book as a literary work,
+   and the pipeline has no way to say which printing a bookshop would
+   even be ordering.
+2. Price is exactly as edition-confounded (a $40 hardcover and an $8
+   paperback of the same book have unrelated "worth it" sentiment) --
+   and moot regardless, since a bookshop sets its own retail price
+   independent of whatever an Amazon reviewer paid.
+
+Neither exclusion affects calculate_stock_verdict(): its
+negative_content_aspect_count input was always restricted to
+CONTENT_ASPECTS only, so removing edition/price from the brief's text
+changes nothing about the verdict math below.
 
 Provider and caching
 ------------------------
@@ -67,11 +85,10 @@ from dotenv import load_dotenv
 MODEL = "gpt-4o-mini"
 PROCESSED_DIR = Path("data/processed")
 
-# Aspects that describe the book's own content vs. a specific printing/
-# seller/delivery. Kept as two separate lists throughout so a "why it may
-# sell" or "what may hold it back" claim never conflates the two.
+# The only aspects this report ever surfaces -- see the module docstring
+# for why value_price/physical_quality are excluded entirely, not merely
+# hidden in the UI.
 CONTENT_ASPECTS = ["plot", "characters", "writing_style", "pacing"]
-EDITION_ASPECTS = ["value_price", "physical_quality"]
 
 # Minimum tagged sentences for an aspect's sentiment to be worth reporting.
 # Below this the net-sentiment number is too noisy to trust (e.g. pacing on
@@ -169,13 +186,11 @@ def build_book_context(title_id: str, sentiment: pd.DataFrame, keywords: pd.Data
         return out
 
     content_scores = scored(CONTENT_ASPECTS)
-    edition_scores = scored(EDITION_ASPECTS)
 
     strongest_approval = max(content_scores, key=content_scores.get) if content_scores else None
     weakest_aspect = min(content_scores, key=content_scores.get) if content_scores else None
     negative_content_aspects = [a for a, v in content_scores.items() if v < 0]
     positive_content_aspects = [a for a, v in content_scores.items() if v >= 0]
-    edition_negative_aspects = [a for a, v in edition_scores.items() if v < 0]
 
     audience_signal = derive_audience_signal(categories)
 
@@ -211,14 +226,6 @@ def build_book_context(title_id: str, sentiment: pd.DataFrame, keywords: pd.Data
         facts.append(f"Aspects with net-negative literary sentiment: {', '.join(negative_content_aspects)}.")
     else:
         facts.append("No tracked literary aspect (plot, characters, writing style, pacing) scores net-negative.")
-    if edition_negative_aspects:
-        facts.append(
-            f"Separately, EDITION/PRODUCT findings (not literary content): "
-            f"{', '.join(edition_negative_aspects)} score net-negative -- "
-            f"this is about specific printings/sellers, not the writing."
-        )
-    elif edition_scores:
-        facts.append("No recurring edition/product-quality complaints found among reviews with enough evidence.")
     facts.append(f"Likely audience, from the book's catalogued category ({categories or 'uncategorised'}): {audience_signal}.")
 
     top_keywords = keywords[keywords.title_id == title_id].sort_values("rank")["term"].head(8).tolist()
@@ -237,12 +244,10 @@ def build_book_context(title_id: str, sentiment: pd.DataFrame, keywords: pd.Data
         "rating_std": round(float(row.rating_std), 2),
         "overall_net_sentiment": overall_net,
         "content_aspect_sentiment": content_scores,
-        "edition_aspect_sentiment": edition_scores,
         "strongest_approval": strongest_approval,
         "weakest_aspect": weakest_aspect,
         "negative_content_aspects": negative_content_aspects,
         "positive_content_aspects": positive_content_aspects,
-        "edition_negative_aspects": edition_negative_aspects,
         "audience_signal": audience_signal,
         "facts": facts,
         "top_keywords": top_keywords,
@@ -350,11 +355,8 @@ def build_fallback_brief(context: dict) -> str:
     weakness_fact = next((f for f in context["facts"] if "weakness" in f or "least strongly praised" in f), None)
     if weakness_fact:
         lines.append("  " + weakness_fact)
-    edition_fact = next((f for f in context["facts"] if f.startswith("Separately")), None)
-    if edition_fact:
-        lines.append("  " + edition_fact)
-    if not weakness_fact and not edition_fact:
-        lines.append("  No recurring literary or edition complaints found among reviews with enough evidence.")
+    else:
+        lines.append("  No recurring literary complaint found among reviews with enough evidence.")
 
     lines.append("Who to hand-sell it to:")
     lines.append(f"  Likely audience: {context['audience_signal']}.")
@@ -372,18 +374,20 @@ def _prompt(context: dict) -> list[dict]:
         "which aspect is strongest/weakest and whether the weakest is genuinely negative or "
         "merely the least-positive one. Follow that framing exactly -- never call a "
         "net-positive aspect a weakness, and never name a different aspect as the main "
-        "weakness than the one the facts name. Keep literary-content findings (plot, "
-        "characters, writing style, pacing) and edition/product findings (price, physical "
-        "quality) clearly separate -- never blend them into one claim. Do not invent an "
-        "audience or commercial claim beyond the one given. Do not include a verdict, "
-        "recommendation stamp, or stocking decision -- that is generated separately."
+        "weakness than the one the facts name. Discuss ONLY the book's literary content "
+        "(plot, characters, writing style, pacing) -- never mention price, physical edition, "
+        "printing quality, shipping, or seller service; the reviews span many different "
+        "editions and prices, which have nothing to do with whether the writing is good, and "
+        "a bookshop sets its own price regardless of what a reviewer paid on another platform. "
+        "Do not invent an audience or commercial claim beyond the one given. Do not include a "
+        "verdict, recommendation stamp, or stocking decision -- that is generated separately."
     )
     user = (
         f"Write a staff-pick brief of {TARGET_WORDS[0]}-{TARGET_WORDS[1]} words for this title, "
         "in exactly three labelled parts:\n"
         "Why it may sell: (cite the strongest literary aspects/themes and the overall sentiment)\n"
-        "What may hold it back: (cite the weakest literary aspect using the exact framing given, "
-        "and any edition/product findings as a SEPARATE point)\n"
+        "What may hold it back: (cite the weakest literary aspect using the exact framing given -- "
+        "literary content only, no edition/price/delivery commentary)\n"
         "Who to hand-sell it to: (use only the given audience signal)\n\n"
         "FACTS:\n" + "\n".join(f"- {f}" for f in context["facts"]) + "\n\n"
         "Supporting context (top keywords and entities readers mention):\n"

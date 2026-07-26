@@ -1,61 +1,61 @@
-title_id,entity_text,entity_type,mention_count
-22d4716bc6cf,Narnia,GPE,163
-22d4716bc6cf,Aslan,PERSON,105
-22d4716bc6cf,Lucy,PERSON,94
-22d4716bc6cf,Peter,PERSON,80
-22d4716bc6cf,Susan,PERSON,77
-22d4716bc6cf,London,GPE,35
-22d4716bc6cf,Nephew,PERSON,23
-22d4716bc6cf,Jesus,PERSON,21
-22d4716bc6cf,Edmund,PERSON,17
-22d4716bc6cf,Tumnus,PERSON,16
-367bfeb5ade8,Hobbit,ORG,238
-367bfeb5ade8,LOTR,ORG,215
-367bfeb5ade8,Middle Earth,LOC,146
-367bfeb5ade8,Frodo,ORG,115
-367bfeb5ade8,Sam,PERSON,82
-367bfeb5ade8,Amazon,ORG,76
-367bfeb5ade8,Alan Lee,PERSON,67
-367bfeb5ade8,Middle-Earth,LOC,63
-367bfeb5ade8,Frodo,PERSON,44
-367bfeb5ade8,Tolkein,PERSON,42
-4024506ccb34,Disney,ORG,43
-4024506ccb34,Kindle,LOC,22
-4024506ccb34,the Queen of Hearts,WORK_OF_ART,20
-4024506ccb34,Amazon,ORG,19
-4024506ccb34,Kindle,GPE,18
-4024506ccb34,the Mad Hatter,WORK_OF_ART,13
-4024506ccb34,Camille Rose Garcia,PERSON,11
-4024506ccb34,Jim Dale,PERSON,10
-4024506ccb34,John Tenniel,PERSON,10
-4024506ccb34,Tenniel,ORG,10
-606ec6f46d80,Cersei,PERSON,208
-606ec6f46d80,Brienne,GPE,183
-606ec6f46d80,Brienne,PERSON,173
-606ec6f46d80,Arya,PERSON,168
-606ec6f46d80,Sansa,PERSON,155
-606ec6f46d80,Jaime,ORG,137
-606ec6f46d80,HBO,ORG,93
-606ec6f46d80,Westeros,ORG,93
-606ec6f46d80,Jon Snow,PERSON,91
-606ec6f46d80,Thrones,ORG,84
-a5282a255ff3,Dorothy,PERSON,77
-a5282a255ff3,Kansas,GPE,26
-a5282a255ff3,Judy Garland,PERSON,12
-a5282a255ff3,Lion,ORG,12
-a5282a255ff3,Munchkins,PERSON,9
-a5282a255ff3,Tin Woodman,PERSON,9
-a5282a255ff3,Amazon,ORG,8
-a5282a255ff3,Emerald City,GPE,8
-a5282a255ff3,Kindle,GPE,8
-a5282a255ff3,Scarecrow,LOC,8
-de33e994c1d8,Hogwarts,PERSON,313
-de33e994c1d8,Ron,PERSON,223
-de33e994c1d8,Hagrid,GPE,213
-de33e994c1d8,Wizardry,ORG,133
-de33e994c1d8,Dudley,PERSON,114
-de33e994c1d8,Dursleys,PERSON,109
-de33e994c1d8,Hermione,PERSON,96
-de33e994c1d8,Hogwarts School of Witchcraft,ORG,82
-de33e994c1d8,Quidditch,PERSON,80
-de33e994c1d8,Jim Dale,PERSON,76
+title_id,mention_count,entity_text,entity_type,type_group
+22d4716bc6cf,167,Narnia,GPE,Places
+22d4716bc6cf,109,Aslan,PERSON,People
+22d4716bc6cf,96,Lucy,PERSON,People
+22d4716bc6cf,83,Peter,PERSON,People
+22d4716bc6cf,78,Susan,PERSON,People
+22d4716bc6cf,36,Chronicles of Narnia,ORG,Other
+22d4716bc6cf,35,London,GPE,Places
+22d4716bc6cf,23,Nephew,PERSON,People
+22d4716bc6cf,21,Jesus,PERSON,People
+22d4716bc6cf,21,Tumnus,PERSON,People
+367bfeb5ade8,259,Hobbit,ORG,Other
+367bfeb5ade8,236,LOTR,ORG,Other
+367bfeb5ade8,156,Middle Earth,LOC,Places
+367bfeb5ade8,144,Frodo,ORG,Other
+367bfeb5ade8,81,Middle-Earth,LOC,Places
+367bfeb5ade8,69,Alan Lee,PERSON,People
+367bfeb5ade8,52,Bilbo,GPE,Places
+367bfeb5ade8,44,Tolkein,PERSON,People
+367bfeb5ade8,42,Legolas,PERSON,People
+367bfeb5ade8,39,Mordor,ORG,Other
+4024506ccb34,43,Disney,ORG,Other
+4024506ccb34,25,Queen of Hearts,WORK_OF_ART,Other
+4024506ccb34,17,Mad Hatter,WORK_OF_ART,Other
+4024506ccb34,11,Camille Rose Garcia,PERSON,People
+4024506ccb34,11,Caterpillar,ORG,Other
+4024506ccb34,11,Cheshire Cat,LOC,Places
+4024506ccb34,10,Duchess,LOC,Places
+4024506ccb34,10,Jim Dale,PERSON,People
+4024506ccb34,10,John Tenniel,PERSON,People
+4024506ccb34,10,Tenniel,ORG,Other
+606ec6f46d80,305,Brienne,GPE,Places
+606ec6f46d80,213,Cersei,PERSON,People
+606ec6f46d80,174,Arya,PERSON,People
+606ec6f46d80,170,Jaime,ORG,Other
+606ec6f46d80,157,Sansa,PERSON,People
+606ec6f46d80,147,Westeros,ORG,Other
+606ec6f46d80,112,Dorne,PERSON,People
+606ec6f46d80,91,Jon Snow,PERSON,People
+606ec6f46d80,89,Dance with Dragons,ORG,Other
+606ec6f46d80,86,Thrones,ORG,Other
+a5282a255ff3,77,Dorothy,PERSON,People
+a5282a255ff3,26,Kansas,GPE,Places
+a5282a255ff3,20,Emerald City,GPE,Places
+a5282a255ff3,19,Cowardly Lion,ORG,Other
+a5282a255ff3,15,Toto,PERSON,People
+a5282a255ff3,14,Lion,ORG,Other
+a5282a255ff3,14,Tin Woodman,PERSON,People
+a5282a255ff3,13,Judy Garland,PERSON,People
+a5282a255ff3,13,Scarecrow,LOC,Places
+a5282a255ff3,11,China,GPE,Places
+de33e994c1d8,317,Hogwarts,PERSON,People
+de33e994c1d8,213,Hagrid,GPE,Places
+de33e994c1d8,153,Hermione,PERSON,People
+de33e994c1d8,133,Wizardry,ORG,Other
+de33e994c1d8,122,Dudley,PERSON,People
+de33e994c1d8,110,Hogwarts School of Witchcraft,ORG,Other
+de33e994c1d8,109,Dursleys,PERSON,People
+de33e994c1d8,86,Quidditch,PERSON,People
+de33e994c1d8,78,Dumbledore,PERSON,People
+de33e994c1d8,76,Jim Dale,PERSON,People
