@@ -84,7 +84,6 @@ aggregation.
 import time
 
 import pandas as pd
-from keybert import KeyBERT
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 
 from utils import REVIEW_BOILERPLATE_STOPWORDS, build_title_author_stopwords, term_is_excluded
@@ -101,9 +100,20 @@ MODEL_NAME = "all-MiniLM-L6-v2"
 _kw_model = None  # lazy-loaded so importing this module doesn't force a model download
 
 
-def _get_model() -> KeyBERT:
+def _get_model() -> "KeyBERT":
+    """
+    Imports keybert (and its heavy transitive deps -- sentence-transformers,
+    transformers, torch) here rather than at module level, so that
+    `from keyword_extraction import rank_keywords` -- the only thing the
+    deployed Streamlit dashboard's star-rating filter needs, a pure-pandas
+    re-aggregation of already-scored keywords -- doesn't pull megabytes of
+    ML libraries into memory on a server that never calls this function at
+    all. Only the offline batch pipeline (this module's __main__) actually
+    needs the model loaded.
+    """
     global _kw_model
     if _kw_model is None:
+        from keybert import KeyBERT
         _kw_model = KeyBERT(model=MODEL_NAME)
     return _kw_model
 
