@@ -514,10 +514,45 @@ def inject_css():
         font-family: 'EB Garamond', Georgia, serif !important; color: {BODY};
         font-size: 1.02rem; line-height: 1.55;
       }}
+
+      /* Hide Streamlit's default top toolbar (Deploy/Settings) -- it
+         reserves a blank strip above the masthead that this app never
+         uses; removing it entirely reclaims that space rather than just
+         shrinking the gap next to it. The sidebar's own collapse arrow
+         lives outside this element, so collapsing the sidebar still works.
+         Verified against the installed package's own frontend bundle --
+         this Streamlit version's real testid is stAppHeader, not the
+         stHeader/stAppViewBlockContainer names an earlier pass guessed,
+         which matched nothing and silently did nothing. */
+      [data-testid="stAppHeader"] {{ display:none; }}
+
+      /* Tighter vertical rhythm throughout -- Streamlit's default ~1rem
+         gap between every element in the header (masthead, title, KPIs,
+         verdict, filter, nav) adds up to several empty rows before any
+         real content appears. */
+      [data-testid="stMainBlockContainer"] {{ padding-top: 1.5rem !important; }}
+      div[data-testid="stVerticalBlock"] {{ gap: 0.5rem; }}
       h1, h2, h3, h4 {{ font-family: 'Playfair Display', Georgia, serif !important; color: {INK} !important; font-weight: 700; }}
       h1 {{ font-size: 1.9rem !important; letter-spacing: .3px; }}
       [data-testid="stSidebar"] {{ background: #e8dcc2; border-right: 1px solid {RULE}; }}
       [data-testid="stSidebar"] * {{ color: {BODY}; }}
+      /* The sidebar packs 3 button groups (title/section/star rating) --
+         tighter rhythm than the main content so all of it fits without
+         scrolling. stSidebarUserContent is Streamlit's real top-level
+         sidebar content wrapper (confirmed against the installed
+         package's own frontend bundle) -- reducing its padding moves
+         "The Reading Room" up, rather than guessing at the generic
+         block container. gap/margin below stay moderate on purpose:
+         pushing them much tighter than this made heading text visually
+         overlap the block above it, since there wasn't enough clearance
+         left for the heading's own line-height. */
+      [data-testid="stSidebarUserContent"] {{ padding-top: 0.2rem !important; }}
+      /* stSidebarHeader is the small strip holding the collapse arrow --
+         reduced, not hidden, so the arrow stays visible/clickable but
+         doesn't reserve more height than the icon itself needs. */
+      [data-testid="stSidebarHeader"] {{ padding:.25rem 0 !important; min-height:0 !important; }}
+      [data-testid="stSidebar"] div[data-testid="stVerticalBlock"] {{ gap: 0.45rem; }}
+      [data-testid="stSidebar"] hr {{ margin: .4rem 0; }}
 
       /* Masthead -- shown once, kept small so it doesn't eat the viewport */
       .masthead {{ text-align:center; border-top:2px double {LEATHER}; border-bottom:2px double {LEATHER};
@@ -574,7 +609,38 @@ def inject_css():
 
       .empty-state {{ color:{MUTED}; font-style:italic; padding:.5rem 0; }}
 
-      /* Nav + sub-tabs */
+      /* Sidebar's three button groups (title / section / star rating) --
+         real st.button elements (see main body), not radios, so the
+         active/inactive states are genuine buttons rather than CSS
+         pretending a radio circle is one. All three share this styling;
+         a visible border on EVERY button (not just the active one) is
+         deliberate -- an invisible border on inactive items reads as
+         plain text, not as "this is a button you can click". */
+      .nav-heading {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:.72rem;
+        text-transform:uppercase; letter-spacing:.7px; font-weight:700; margin:1.1rem 0 .7rem; line-height:1.4; }}
+      .st-key-title_bar, .st-key-nav_bar, .st-key-bucket_bar {{
+        display:flex; flex-direction:column; gap:.22rem;
+      }}
+      .st-key-title_bar button, .st-key-nav_bar button, .st-key-bucket_bar button {{
+        font-family:'Playfair Display', serif !important; font-size:.82rem !important;
+        line-height:1.2 !important; justify-content:flex-start !important; text-align:left !important;
+        border-radius:5px !important; padding:.25rem .55rem !important; min-height:0 !important;
+        border:1px solid {RULE} !important; background:{CARD} !important; color:{BODY} !important;
+        box-shadow:none !important;
+      }}
+      .st-key-title_bar button[kind="secondary"]:hover,
+      .st-key-nav_bar button[kind="secondary"]:hover,
+      .st-key-bucket_bar button[kind="secondary"]:hover {{
+        border-color:{LEATHER} !important; color:{LEATHER} !important;
+      }}
+      .st-key-title_bar button[kind="primary"],
+      .st-key-nav_bar button[kind="primary"],
+      .st-key-bucket_bar button[kind="primary"] {{
+        background:rgba(138,90,43,0.16) !important; color:{LEATHER} !important;
+        border:1.5px solid {LEATHER} !important; font-weight:700 !important;
+      }}
+
+      /* Sub-tabs (e.g. the per-aspect quote tabs within Review voices) */
       div[data-testid="stRadio"] label {{ font-family:'EB Garamond', serif !important; }}
       .stTabs [data-baseweb="tab-list"] button p {{ font-family:'EB Garamond', serif !important; font-size:1rem; }}
       .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {{ border-bottom:3px solid {LEATHER} !important; }}
@@ -895,17 +961,49 @@ stats = data["stats"].sort_values("review_count", ascending=False)
 title_author_map = build_title_author_stopwords(data["book_meta"])
 
 with st.sidebar:
-    st.markdown(f"<div style='font-family:Playfair Display,serif;font-size:1.5rem;color:{INK};'>The Reading Room</div>", unsafe_allow_html=True)
-    st.markdown(f"<div style='font-style:italic;color:{MUTED};margin-bottom:1rem;'>choose a title</div>", unsafe_allow_html=True)
-    title = st.radio("Book", stats.title.tolist(), label_visibility="collapsed")
+    # All three controls below are real st.button elements, not radios --
+    # Streamlit's built-in type="primary"/"secondary" attribute (themed via
+    # .streamlit/config.toml's primaryColor) gives a reliably button-shaped
+    # active/inactive state without depending on guessed CSS selectors into
+    # Streamlit's internal radio markup, which a plain st.radio doesn't offer.
+    st.markdown("<div class='nav-heading'>Choose a title</div>", unsafe_allow_html=True)
+    if "title" not in st.session_state:
+        st.session_state["title"] = stats.title.tolist()[0]
+    with st.container(key="title_bar"):
+        for t in stats.title.tolist():
+            is_active = st.session_state["title"] == t
+            if st.button(t, key=f"titlebtn_{t}", width="stretch",
+                        type="primary" if is_active else "secondary"):
+                st.session_state["title"] = t
+                st.rerun()
+    title = st.session_state["title"]
     title_id = stats.loc[stats.title == title, "title_id"].iloc[0]
+
     st.markdown("<hr>", unsafe_allow_html=True)
-    st.markdown(
-        f"<div style='font-size:.92rem;color:{MUTED};font-style:italic;'>"
-        "Six curated titles, read through the reviews of thousands of readers. "
-        "Amazon reviews stand in for general reader sentiment.</div>",
-        unsafe_allow_html=True,
-    )
+    st.markdown("<div class='nav-heading'>Choose a section</div>", unsafe_allow_html=True)
+    if "nav_view" not in st.session_state:
+        st.session_state["nav_view"] = NAV_VIEWS[0]
+    with st.container(key="nav_bar"):
+        for view in NAV_VIEWS:
+            is_active = st.session_state["nav_view"] == view
+            if st.button(view, key=f"navbtn_{view}", width="stretch",
+                        type="primary" if is_active else "secondary"):
+                st.session_state["nav_view"] = view
+                st.rerun()
+    nav_view = st.session_state["nav_view"]
+
+    st.markdown("<hr>", unsafe_allow_html=True)
+    st.markdown("<div class='nav-heading'>Choose star ratings</div>", unsafe_allow_html=True)
+    if "bucket" not in st.session_state:
+        st.session_state["bucket"] = STAR_BUCKETS[0]
+    with st.container(key="bucket_bar"):
+        for b in STAR_BUCKETS:
+            is_active = st.session_state["bucket"] == b
+            if st.button(b, key=f"bucketbtn_{b}", width="stretch",
+                        type="primary" if is_active else "secondary"):
+                st.session_state["bucket"] = b
+                st.rerun()
+    bucket = st.session_state["bucket"]
 
 # --- Masthead (shown once, small) ---
 st.markdown(
@@ -968,7 +1066,6 @@ factor_rows = verdict_factor_rows(
 )
 st.markdown(render_verdict_card(verdict_result, factor_rows), unsafe_allow_html=True)
 
-bucket = st.radio("Review lens", STAR_BUCKETS, horizontal=True, key="bucket_radio")
 mask = bucket_mask(book_reviews, bucket)
 subset_review_ids = frozenset(book_reviews.loc[mask, "review_id"])
 subset_size = len(subset_review_ids)
@@ -978,10 +1075,6 @@ st.markdown(
     "below reflect this filter.</div>",
     unsafe_allow_html=True,
 )
-
-st.markdown("<hr style='margin:.2rem 0 .8rem;'>", unsafe_allow_html=True)
-nav_view = st.radio("Navigate", NAV_VIEWS, horizontal=True, label_visibility="collapsed", key="nav_view")
-st.markdown(f"<hr style='margin:.3rem 0 1rem;border-color:{RULE};'>", unsafe_allow_html=True)
 
 if nav_view == "Overview":
     render_overview(data, title_id, bucket, subset_review_ids, verdict_result, factor_rows, neg_count)
