@@ -63,17 +63,44 @@ from utils import REVIEW_BOILERPLATE_STOPWORDS, build_title_author_stopwords, te
 POSITIVE_VERDICTS = {"Feature prominently", "Stock confidently"}
 
 # --- Palette: warm, literary, architectural -------------------------------
-PARCHMENT = "#efe6d2"   # page
-CARD = "#f7f0dc"        # lighter cream card
-INK = "#2e2013"         # near-black walnut (headings)
-BODY = "#4a3826"        # walnut (body text)
-MUTED = "#7a6a52"       # taupe (secondary)
-RULE = "#c9b896"        # aged-paper edge
+# Tonal layers, lightest to deepest, so hierarchy comes from background
+# steps rather than from stacking more borders (see inject_css). Lightened
+# a step further than the previous pass -- the old PARCHMENT read as
+# "muddy" rather than a warm off-white.
+PARCHMENT = "#FCF9F6"     # page
+SIDEBAR_BG = "#F8F4EF"    # left rail
+# Top summary card (title/KPIs/verdict/filter) uses its own literal hex +
+# border + box-shadow directly in inject_css's .st-key-header_card rule,
+# not a named constant here -- it's the one card visually distinguished by
+# a shadow, not just a flat fill, so it didn't fit this file's plain
+# background-only palette.
+CARD = "#FDFBF9"          # content cards -- brief, TF-IDF/KeyBERT
+VERDICT_BG = "#FBF9F4"    # inner verdict panel, nested inside the header card
+CHART_CARD_BG = "#FAF7F3" # chart card / word-cloud frame
+BEIGE = "#F7F3EC"         # soft beige — secondary notes / expanders
+SAND = "#F0E6D2"          # muted sand — selected sidebar item
+INK = "#2e2013"         # near-black walnut (display headings)
+READ = "#3d2c1c"        # slightly darker than BODY, for long prose only
+BODY = "#4a3826"        # walnut (general text)
+MUTED = "#7a6a52"       # warm grey-brown (secondary)
+RULE = "#e4d8c0"        # single consistent border colour, softened to match the lighter fills
 LEATHER = "#8a5a2b"     # spine
 GILT = "#a9852f"        # gilt lettering
 APPROVAL = "#6e7b4e"    # olive — positive sentiment
 RESERVE = "#a2472b"     # terracotta — negative sentiment
 BROWNS = ["#5c4033", "#6f4e37", "#8a5a2b", "#7b3f00", "#a0522d", "#933d1e", "#4a3826", "#8b5e3c"]
+
+# Two-font system. Loaded from Google Fonts via the same @import already
+# used for the previous pairing (reliable in this deployment all session);
+# each stack ends in a system fallback so nothing breaks if the CDN is
+# unreachable -- no local font files are relied on. DISPLAY is reserved
+# for editorial moments (app/book titles, section headings, KPI values,
+# verdict text, quotations); SANS carries all interface and explanatory
+# text, which is what stops the page reading as uniformly old-fashioned.
+DISPLAY = "'Lora', Georgia, 'Times New Roman', serif"
+SANS = "'Inter', -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+# Altair takes a plain font name, not a CSS stack with fallbacks.
+CHART_SANS = "Inter, Segoe UI, Helvetica, Arial, sans-serif"
 
 # Literary aspects only -- value_price and physical_quality are excluded
 # from this app entirely, not just hidden: reviews are aggregated across
@@ -310,7 +337,7 @@ def filtered_entities(entities_raw: pd.DataFrame, review_ids: frozenset, title_i
 
 
 @st.cache_data
-def wordcloud_png(freqs: dict, width: int = 640, height: int = 260, seed: int = 7):
+def wordcloud_png(freqs: dict, width: int = 520, height: int = 170, seed: int = 7):
     def brown(word, font_size, position, orientation, random_state=None, **kw):
         return BROWNS[(hash(word) + font_size) % len(BROWNS)]
 
@@ -343,12 +370,17 @@ def sentiment_chart(df: pd.DataFrame):
     df["mood"] = df["net"].apply(lambda v: "approval" if v >= 0 else "reservation")
     df["label"] = df["net"].map("{:+d}".format)
     y_enc = alt.Y("aspect:N", sort=[ASPECT_LABEL[a] for a in ASPECT_ORDER], title=None,
-                  axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=15))
+                  scale=alt.Scale(paddingInner=0.55, paddingOuter=0.3),
+                  axis=alt.Axis(labelFont=CHART_SANS, labelColor=BODY, labelFontSize=13,
+                                domain=False, ticks=False, labelPadding=8))
     base = alt.Chart(df).encode(y=y_enc)
-    bars = base.mark_bar(size=24, cornerRadius=3).encode(
-        x=alt.X("net:Q", title="reservation  ·  approval", scale=alt.Scale(domain=[-100, 100]),
-                axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif",
-                              labelColor=MUTED, titleColor=MUTED, grid=False)),
+    bars = base.mark_bar(size=18, cornerRadius=4).encode(
+        x=alt.X("net:Q", title="Negative  ←  net sentiment  →  Positive",
+                scale=alt.Scale(domain=[-100, 100]),
+                axis=alt.Axis(labelFont=CHART_SANS, titleFont=CHART_SANS, labelFontSize=10,
+                              titleFontSize=10.5, titleFontWeight="normal", titlePadding=8,
+                              labelColor=MUTED, titleColor=MUTED, grid=False,
+                              domainColor=RULE, domainWidth=0.6, tickColor=RULE, tickWidth=0.6)),
         color=alt.Color("mood:N", scale=alt.Scale(domain=["approval", "reservation"], range=[APPROVAL, RESERVE]), legend=None),
         tooltip=[alt.Tooltip("aspect:N", title="Aspect"), alt.Tooltip("net:Q", title="Net sentiment"),
                  alt.Tooltip("mentions:Q", title="Mentions", format=",")],
@@ -358,14 +390,14 @@ def sentiment_chart(df: pd.DataFrame):
     # only accept a plain constant, not a per-datum condition/field.
     pos, neg = df[df.net >= 0], df[df.net < 0]
     label_pos = alt.Chart(pos).mark_text(
-        font="Georgia, serif", fontSize=13, color=INK, align="left", dx=8,
+        font=CHART_SANS, fontSize=11.5, fontWeight=600, color=INK, align="left", dx=8,
     ).encode(y=y_enc, x="net:Q", text="label:N")
     label_neg = alt.Chart(neg).mark_text(
-        font="Georgia, serif", fontSize=13, color=INK, align="right", dx=-8,
+        font=CHART_SANS, fontSize=11.5, fontWeight=600, color=INK, align="right", dx=-8,
     ).encode(y=y_enc, x="net:Q", text="label:N")
-    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=RULE, strokeWidth=1.5).encode(x="x:Q")
+    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=RULE, strokeWidth=1).encode(x="x:Q")
     return (zero + bars + label_pos + label_neg).properties(
-        height=58 * len(df), background=PARCHMENT
+        height=52 * len(df), background=PARCHMENT
     ).configure_view(strokeWidth=0)
 
 
@@ -380,16 +412,20 @@ def keybert_rank_chart(df: pd.DataFrame):
     df = df.sort_values("rank").head(8).copy()
     df["label"] = df["score"].map("{:.2f}".format)
     order = df.sort_values("rank", ascending=False)["term"].tolist()
-    bars = alt.Chart(df).mark_bar(color=LEATHER, cornerRadius=2).encode(
+    bars = alt.Chart(df).mark_bar(color=LEATHER, cornerRadius=3).encode(
         y=alt.Y("term:N", sort=order, title=None,
-                scale=alt.Scale(paddingInner=0.35, paddingOuter=0.2),
-                axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=13,
-                              labelOverlap=False, labelLimit=260)),
+                scale=alt.Scale(paddingInner=0.4, paddingOuter=0.25),
+                axis=alt.Axis(labelFont=CHART_SANS, labelColor=BODY, labelFontSize=12,
+                              labelOverlap=False, labelLimit=260,
+                              domain=False, ticks=False, labelPadding=8)),
         x=alt.X("score:Q", title="Relevance",
-                axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
+                axis=alt.Axis(labelFont=CHART_SANS, titleFont=CHART_SANS, labelFontSize=10,
+                              titleFontSize=10.5, titleFontWeight="normal",
+                              labelColor=MUTED, titleColor=MUTED, grid=False,
+                              domainColor=RULE, domainWidth=0.6, tickColor=RULE, tickWidth=0.6)),
         tooltip=[alt.Tooltip("term:N", title="Phrase"), alt.Tooltip("score:Q", title="Relevance", format=".3f")],
     )
-    text = bars.mark_text(align="left", dx=5, font="Georgia, serif", fontSize=11, color=MUTED).encode(text="label:N")
+    text = bars.mark_text(align="left", dx=5, font=CHART_SANS, fontSize=10, color=MUTED).encode(text="label:N")
     return (bars + text).properties(height=max(170, 34 * len(df)), background=PARCHMENT).configure_view(strokeWidth=0)
 
 
@@ -419,21 +455,31 @@ def rating_chart(ratings: pd.Series):
     # dtype row (int `count` + float `pct`) to float, turning "2,952" into
     # "2,952.0" in the label -- an easy, easy-to-miss pandas gotcha.
     df["label"] = df["count"].map("{:,}".format) + "\n(" + (df["pct"] * 100).round().astype(int).astype(str) + "%)"
-    floor = max(df["count"].max() * 0.11, 1)
+    floor = max(df["count"].max() * 0.16, 1)
     df["label_y"] = df["count"].clip(lower=floor)
 
     bars = (
-        alt.Chart(df).mark_bar(color=LEATHER, cornerRadius=2, size=34)
+        alt.Chart(df).mark_bar(color=LEATHER, cornerRadius=3, size=34)
         .encode(
             x=alt.X("stars:O", title="Stars", sort=[1, 2, 3, 4, 5],
-                    axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
-            y=alt.Y("count:Q", title="Reviews", axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
+                    # labelAngle=0 explicitly: Vega-Lite rotates ordinal axis
+                    # labels 90° by default when it predicts crowding, which
+                    # turned these single digits on their side for no reason.
+                    axis=alt.Axis(labelFont=CHART_SANS, titleFont=CHART_SANS, labelFontSize=11,
+                                  titleFontSize=10.5, titleFontWeight="normal", labelAngle=0,
+                                  labelColor=BODY, titleColor=MUTED,
+                                  domainColor=RULE, domainWidth=0.6, tickColor=RULE, tickWidth=0.6)),
+            y=alt.Y("count:Q", title="Reviews",
+                    axis=alt.Axis(labelFont=CHART_SANS, titleFont=CHART_SANS, labelFontSize=10,
+                                  titleFontSize=10.5, titleFontWeight="normal",
+                                  labelColor=MUTED, titleColor=MUTED, grid=False,
+                                  domain=False, ticks=False)),
             tooltip=[alt.Tooltip("stars:O", title="Stars"), alt.Tooltip("count:Q", title="Reviews", format=","),
                      alt.Tooltip("pct:Q", title="Share", format=".1%")],
         )
     )
     labels = alt.Chart(df).mark_text(
-        dy=-14, lineHeight=13, font="Georgia, serif", fontSize=11, color=BODY, lineBreak="\n",
+        dy=-14, lineHeight=12, font=CHART_SANS, fontSize=10, color=BODY, lineBreak="\n",
     ).encode(
         x=alt.X("stars:O", sort=[1, 2, 3, 4, 5]), y=alt.Y("label_y:Q"), text="label:N",
     )
@@ -476,12 +522,16 @@ def entity_bar_chart(entities: pd.DataFrame):
         .encode(
             y=alt.Y("entity_text:N", sort=label_order, title=None,
                     scale=alt.Scale(paddingInner=0.45, paddingOuter=0.2),
-                    axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=13,
-                                  labelOverlap=False, labelLimit=260)),
+                    axis=alt.Axis(labelFont=CHART_SANS, labelColor=BODY, labelFontSize=12,
+                                  labelOverlap=False, labelLimit=260,
+                                  domain=False, ticks=False, labelPadding=8)),
             x=alt.X("mention_count:Q", title="Mentions",
-                    axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
+                    axis=alt.Axis(labelFont=CHART_SANS, titleFont=CHART_SANS, labelFontSize=10,
+                                  titleFontSize=10.5, titleFontWeight="normal",
+                                  labelColor=MUTED, titleColor=MUTED, grid=False,
+                                  domainColor=RULE, domainWidth=0.6, tickColor=RULE, tickWidth=0.6)),
             color=alt.Color("type_group:N", scale=alt.Scale(domain=list(TYPE_GROUP_COLOR), range=list(TYPE_GROUP_COLOR.values())),
-                            legend=alt.Legend(title=None, labelFont="Georgia, serif", orient="top")),
+                            legend=alt.Legend(title=None, labelFont=CHART_SANS, labelFontSize=11, orient="top")),
             tooltip=[alt.Tooltip("entity_text:N", title="Entity"), alt.Tooltip("type_group:N", title="Type"),
                      alt.Tooltip("mention_count:Q", title="Mentions", format=",")],
         )
@@ -491,13 +541,16 @@ def entity_bar_chart(entities: pd.DataFrame):
 
 
 def confusion_chart(matrix: pd.DataFrame):
+    axis_kw = dict(labelFont=CHART_SANS, titleFont=CHART_SANS, labelFontSize=11,
+                   titleFontSize=10.5, titleFontWeight="normal",
+                   labelColor=BODY, titleColor=MUTED, domain=False, ticks=False)
     heat = alt.Chart(matrix).mark_rect().encode(
-        x=alt.X("sentiment_label:N", title="Predicted", sort=LABELS, axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
-        y=alt.Y("gold:N", title="Rating-derived label", sort=LABELS, axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
+        x=alt.X("sentiment_label:N", title="Predicted", sort=LABELS, axis=alt.Axis(**axis_kw)),
+        y=alt.Y("gold:N", title="Rating-derived label", sort=LABELS, axis=alt.Axis(**axis_kw)),
         color=alt.Color("n:Q", scale=alt.Scale(range=[CARD, LEATHER, INK]), legend=None),
         tooltip=["gold:N", "sentiment_label:N", alt.Tooltip("n:Q", format=",")],
     )
-    text = heat.mark_text(baseline="middle", font="Georgia, serif", fontSize=13).encode(
+    text = heat.mark_text(baseline="middle", font=CHART_SANS, fontSize=12).encode(
         text=alt.Text("n:Q", format=","),
         color=alt.condition("datum.n > 2500", alt.value(CARD), alt.value(INK)),
     )
@@ -508,12 +561,17 @@ def confusion_chart(matrix: pd.DataFrame):
 def inject_css():
     st.markdown(f"""
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,700;1,500&family=EB+Garamond:ital@0;1&display=swap');
+      @import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Inter:wght@400;500;600&display=swap');
       .stApp {{ background: {PARCHMENT}; }}
+      /* SANS is the default for all interface/explanatory text; DISPLAY is
+         applied deliberately per-element below (see .display-serif and the
+         individual card/heading rules), never as the page-wide default. */
       html, body, [class*="css"], .stMarkdown, p, li, label {{
-        font-family: 'EB Garamond', Georgia, serif !important; color: {BODY};
-        font-size: 1.02rem; line-height: 1.55;
+        font-family: {SANS} !important; color: {BODY};
+        font-size: 0.95rem; line-height: 1.6;
       }}
+      .display-serif {{ font-family: {DISPLAY} !important; }}
+      .interface-sans {{ font-family: {SANS} !important; }}
 
       /* Hide Streamlit's default top toolbar (Deploy/Settings) -- it
          reserves a blank strip above the masthead that this app never
@@ -524,18 +582,47 @@ def inject_css():
          this Streamlit version's real testid is stAppHeader, not the
          stHeader/stAppViewBlockContainer names an earlier pass guessed,
          which matched nothing and silently did nothing. */
-      [data-testid="stAppHeader"] {{ display:none; }}
+      /* !important + a background-colour fallback: display:none alone left
+         the Deploy/menu strip visibly showing through in practice (a
+         plain rule can be beaten by Streamlit's own inline/later styles),
+         so even if hiding is overridden somewhere, it still blends into
+         the page instead of showing as a contrasting white bar. */
+      [data-testid="stAppHeader"] {{ display:none !important; background:{PARCHMENT} !important; height:0 !important; }}
+      [data-testid="stToolbar"], [data-testid="stAppToolbar"], [data-testid="stAppDeployButton"] {{
+        display:none !important; background:{PARCHMENT} !important;
+      }}
 
       /* Tighter vertical rhythm throughout -- Streamlit's default ~1rem
          gap between every element in the header (masthead, title, KPIs,
          verdict, filter, nav) adds up to several empty rows before any
          real content appears. */
-      [data-testid="stMainBlockContainer"] {{ padding-top: 1.5rem !important; }}
-      div[data-testid="stVerticalBlock"] {{ gap: 0.5rem; }}
-      h1, h2, h3, h4 {{ font-family: 'Playfair Display', Georgia, serif !important; color: {INK} !important; font-weight: 700; }}
-      h1 {{ font-size: 1.9rem !important; letter-spacing: .3px; }}
-      [data-testid="stSidebar"] {{ background: #e8dcc2; border-right: 1px solid {RULE}; }}
+      [data-testid="stMainBlockContainer"] {{ padding-top: 1.3rem !important; }}
+      /* Slightly more generous than the previous pass -- 0.42rem read as
+         crowded once every card/caption/chart was stacked one after
+         another; this is the "reduce crowding" fix for the whole page,
+         not just the Overview view named in the request. */
+      div[data-testid="stVerticalBlock"] {{ gap: 0.55rem; }}
+      h1, h2, h3, h4 {{ font-family: {DISPLAY} !important; color: {INK} !important; font-weight: 600;
+        /* Streamlit's own heading CSS (for its anchor-link-on-hover feature)
+           can force single-line, clipped headings -- overridden explicitly
+           rather than relying on the default, which is what clipped
+           "Book Reviews Intelligence" at narrower widths. */
+        white-space: normal !important; overflow-wrap: break-word !important; overflow: visible !important; }}
+      /* App title: smaller and lighter than the book title below it (so
+         that one carries more weight -- it's what the page is about), but
+         with its own accent colour and letter-spacing for a distinctive
+         mark rather than reading as just a smaller version of every other
+         heading. */
+      h1 {{ font-size: 1.55rem !important; font-weight: 500 !important; letter-spacing: .6px; color: {LEATHER} !important; }}
+      [data-testid="stSidebar"] {{ background: {SIDEBAR_BG}; border-right: 1px solid {RULE}; }}
       [data-testid="stSidebar"] * {{ color: {BODY}; }}
+      /* The collapse toggle is deliberately left visible/functional --
+         Streamlit auto-collapses the sidebar below a viewport-width
+         breakpoint for mobile regardless of this button, so hiding it
+         would strand a phone user with no way to reopen the nav at all.
+         Manual collapsing stays available as the escape hatch for that
+         case; at laptop widths (this app's target) the sidebar is simply
+         left open by default. */
       /* The sidebar packs 3 button groups (title/section/star rating) --
          tighter rhythm than the main content so all of it fits without
          scrolling. stSidebarUserContent is Streamlit's real top-level
@@ -554,103 +641,177 @@ def inject_css():
       [data-testid="stSidebar"] div[data-testid="stVerticalBlock"] {{ gap: 0.45rem; }}
       [data-testid="stSidebar"] hr {{ margin: .4rem 0; }}
 
-      /* Masthead -- shown once, kept small so it doesn't eat the viewport */
-      .masthead {{ text-align:center; border-top:2px double {LEATHER}; border-bottom:2px double {LEATHER};
-        padding:.4rem 0 .55rem; margin-bottom:.8rem; }}
-      .masthead .sub {{ font-family:'EB Garamond',serif; font-style:italic; color:{MUTED}; font-size:.92rem; }}
+      /* Masthead -- one quiet hairline rule instead of the previous pair of
+         heavy double borders (border clutter reduction). More breathing
+         room above/below than the previous pass, now that hiding
+         Streamlit's own toolbar has already reclaimed the space above it. */
+      .masthead {{ text-align:center; border-bottom:1px solid {RULE};
+        padding:.6rem 0 .7rem; margin-bottom:1rem; }}
+      /* Streamlit can wrap a markdown heading in a flex container (for its
+         anchor-link icon), which would ignore a plain text-align on the
+         ancestor -- forced back to a centred block explicitly. */
+      .masthead [data-testid="stMarkdownContainer"] {{ display:block !important; text-align:center !important; }}
+      /* The subtitle is a short editorial accent (tagline), not
+         explanatory body text, so it keeps the italic reserved for that
+         category rather than the upright sans used for captions. */
+      .masthead .sub {{ font-family:{DISPLAY}; font-style:italic; color:{MUTED}; font-size:.86rem; margin-top:.25rem; }}
 
-      /* Per-book compact header */
-      .book-title {{ font-family:'Playfair Display',serif; color:{INK}; font-size:1.55rem;
-        font-weight:700; margin:.1rem 0 .5rem; }}
+      /* Per-book compact header -- the most prominent text on the page. */
+      .book-title {{ font-family:{DISPLAY}; color:{INK}; font-size:1.72rem;
+        font-weight:600; line-height:1.25; margin:.15rem 0 .3rem; }}
 
-      /* Roman-numeral editorial section header, reused inside every view */
-      .chapter {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:1.28rem; margin:1.1rem 0 .3rem;
-        border-bottom:1px solid {RULE}; padding-bottom:.2rem; }}
-      .chapter .n {{ color:{GILT}; font-style:italic; margin-right:.5rem; }}
+      /* Frames the whole persistent header (title/KPIs/verdict/filter) as
+         one unit -- a real st.container(key=...); the verdict card nested
+         inside it still stands out via its own VERDICT_BG fill and accent
+         border. */
+      .st-key-header_card {{ background:#F9F7F0; border:1px solid #D8D1BF; border-radius:10px;
+        box-shadow:0 4px 12px rgba(74,60,42,.08); padding:1.1rem 1.3rem 1rem; margin-bottom:.5rem; }}
 
-      /* Editorial card -- the brief, TF-IDF/KeyBERT comparison cards */
-      .editorial-card {{ background:{CARD}; border:1px solid {RULE}; border-left:4px solid {LEATHER};
-        padding:.9rem 1.2rem; border-radius:3px; box-shadow:2px 3px 8px rgba(90,60,30,.07); margin-bottom:.6rem; }}
-      .editorial-card .label {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:.82rem;
-        text-transform:uppercase; letter-spacing:.6px; font-weight:700; font-style:normal; margin:0 0 .3rem; }}
-      .editorial-card p {{ font-size:.98rem !important; font-weight:400 !important; line-height:1.5;
-        margin:0 0 .55rem; max-width:70ch; }}
+      /* Editorial section header: small italic numeral as a light accent,
+         then a clearer medium-weight title -- previously both were the same
+         size and weight, so the numeral competed with the title. */
+      .chapter {{ display:flex; align-items:baseline; gap:.5rem;
+        border-bottom:1px solid {RULE}; padding-bottom:.25rem; margin:1.3rem 0 .55rem; }}
+      .chapter .n {{ font-family:{DISPLAY}; color:{GILT}; font-style:italic;
+        font-size:.9rem; font-weight:400; }}
+      .chapter .t {{ font-family:{DISPLAY}; color:{INK}; font-size:1.12rem; font-weight:500; }}
+
+      /* Editorial card -- the brief, TF-IDF/KeyBERT comparison cards.
+         A soft background + one left accent rule instead of a full boxed
+         border and drop shadow: it should read as an editorial
+         recommendation, not a manuscript page in a frame. */
+      .editorial-card {{ background:{CARD}; border:none; border-left:3px solid {LEATHER};
+        padding:.95rem 1.25rem; border-radius:0 4px 4px 0; margin-bottom:.55rem; }}
+      .editorial-card .label {{ font-family:{SANS}; color:{LEATHER}; font-size:.73rem;
+        text-transform:uppercase; letter-spacing:.5px; font-weight:600; font-style:normal; margin:0 0 .3rem; }}
+      /* Long prose: upright sans, narrower measure than before (60ch, was
+         65ch) for easier reading, slightly darker for contrast. No
+         italics -- those are reserved for quotations. */
+      .editorial-card p {{ font-family:{SANS}; font-size:.93rem !important; font-weight:400 !important;
+        line-height:1.65; color:{READ}; margin:0 0 .5rem; max-width:60ch; }}
       .editorial-card p:last-child {{ margin-bottom:0; }}
-      .brief-section {{ margin-bottom:.8rem; }}
-      .brief-section:last-child {{ margin-bottom:0; }}
+      .brief-section {{ margin-bottom:.8rem; padding-bottom:.8rem; border-bottom:1px solid rgba(217,201,168,.55); }}
+      .brief-section:last-child {{ margin-bottom:0; padding-bottom:0; border-bottom:none; }}
 
-      /* Compact stocking-verdict card, replaces the old stamp + full ladder */
-      .verdict-card {{ background:{CARD}; border:1px solid {RULE}; border-left:5px solid {RESERVE};
-        padding:.65rem 1.05rem; border-radius:4px; margin:.4rem 0 .7rem; }}
+      /* Chart card -- pairs the aspect-sentiment chart (Overview's right
+         column) with the brief card on the left, which previously had a
+         background/border and the chart didn't, reading as unbalanced. A
+         real st.container(key=...), not an HTML div: unsafe_allow_html
+         markdown calls are independent DOM siblings, so an opening/closing
+         div across two separate st.markdown calls can't wrap a native
+         Streamlit chart placed between them -- only a real container can. */
+      .st-key-chart_card {{ background:{CHART_CARD_BG}; border-radius:4px; padding:.85rem 1.1rem .5rem; }}
+
+      /* Word-cloud frame -- centres the decorative cloud and gives it its
+         own quiet card rather than sitting directly on the page background
+         at the left edge of a column. */
+      .st-key-cloud_frame {{ background:{CHART_CARD_BG}; border-radius:6px; padding:.9rem 1rem .5rem;
+        display:flex; justify-content:center; }}
+
+      /* Compact stocking-verdict card: verdict on the left, three compact
+         indicator chips on the right. flex-wrap (not st.columns) keeps the
+         chips stacking under the verdict at narrow widths without needing a
+         Streamlit layout change. */
+      .verdict-card {{ background:{VERDICT_BG}; border:none; border-left:4px solid {RESERVE};
+        border-radius:0 4px 4px 0; padding:.75rem 1.1rem; margin:.4rem 0 .7rem;
+        display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.6rem 1.5rem; }}
       .verdict-card.good {{ border-left-color:{APPROVAL}; }}
-      .verdict-card .vlabel {{ text-transform:uppercase; letter-spacing:1px; font-size:.7rem; color:{MUTED}; }}
-      .verdict-card .vtext {{ font-family:'Playfair Display',serif; font-size:1.2rem; font-weight:700;
-        margin:.1rem 0 .2rem; color:{RESERVE}; }}
+      .verdict-card .vmain {{ min-width:15rem; flex:1 1 auto; }}
+      .verdict-card .vlabel {{ font-family:{SANS}; text-transform:uppercase; letter-spacing:.8px;
+        font-size:.66rem; font-weight:600; color:{MUTED}; }}
+      .verdict-card .vtext {{ font-family:{DISPLAY}; font-size:1.22rem; font-weight:600;
+        line-height:1.25; margin:.08rem 0 .12rem; color:{RESERVE}; }}
       .verdict-card.good .vtext {{ color:{APPROVAL}; }}
-      .verdict-card .vevidence {{ font-size:.85rem; color:{BODY}; }}
+      .verdict-card .vevidence {{ font-family:{SANS}; font-size:.8rem; color:{MUTED}; }}
+      .verdict-card .vchips {{ display:flex; flex-wrap:wrap; gap:.35rem 1.2rem; }}
+      .verdict-card .vchip {{ font-family:{SANS}; font-size:.78rem; white-space:nowrap; }}
+      .verdict-card .vchip .k {{ color:{MUTED}; }}
+      .verdict-card .vchip .v {{ color:{INK}; font-weight:600; }}
 
       /* Plain-language "why this verdict" factor table */
-      .factor-table {{ width:100%; border-collapse:collapse; font-size:.92rem; margin-top:.3rem; }}
-      .factor-table td {{ padding:.28rem .5rem; border-bottom:1px solid {RULE}; }}
+      .factor-table {{ width:100%; border-collapse:collapse; font-family:{SANS};
+        font-size:.86rem; margin-top:.25rem; }}
+      .factor-table td {{ padding:.3rem .45rem; border-bottom:1px solid rgba(217,201,168,.6); }}
+      .factor-table tr:last-child td {{ border-bottom:none; }}
       .factor-table td:first-child {{ color:{MUTED}; }}
       .factor-table td:last-child {{ text-align:right; font-weight:600; color:{INK}; }}
 
       /* Upright, muted, compact captions -- methodology/filter notes,
          used instead of long italic explanatory paragraphs throughout */
-      .compact-caption {{ font-size:.86rem; color:{MUTED}; margin:.15rem 0 .6rem; font-style:normal; }}
-      .compact-caption b {{ color:{LEATHER}; }}
+      .compact-caption {{ font-family:{SANS}; font-size:.8rem; color:{MUTED};
+        margin:.15rem 0 .6rem; font-style:normal; line-height:1.5; max-width:70ch; }}
+      .compact-caption b {{ color:{LEATHER}; font-weight:600; }}
 
-      [data-testid="stMetricValue"] {{ font-family:'Playfair Display',serif; color:{INK}; }}
+      /* KPI labels are interface text (small sans caps); KPI values stay
+         serif, but at a cleaner weight than the old display-bold. */
+      [data-testid="stMetricValue"] {{ font-family:{DISPLAY} !important; color:{INK};
+        font-weight:500 !important; font-size:1.65rem !important; line-height:1.3 !important; }}
       [data-testid="stMetricLabel"] {{ color:{MUTED}; }}
+      [data-testid="stMetricLabel"] p {{ font-family:{SANS} !important; font-size:.71rem !important;
+        text-transform:uppercase; letter-spacing:.6px; font-weight:500 !important; color:{MUTED} !important; }}
 
       /* Quotations -- italic is reserved for these (and short subtitles) */
-      blockquote, .voice {{ font-style:italic; color:{BODY}; font-size:.98rem; line-height:1.42;
-        border-left:2px solid {GILT}; padding-left:.9rem; margin:.35rem 0; }}
+      blockquote, .voice {{ font-family:{DISPLAY}; font-style:italic; color:{READ};
+        font-size:.93rem; line-height:1.5; border-left:2px solid {GILT};
+        padding-left:.85rem; margin:.3rem 0; max-width:68ch; }}
 
-      .empty-state {{ color:{MUTED}; font-style:italic; padding:.5rem 0; }}
+      /* Secondary surface: expanders carry methodology / "why" notes. */
+      [data-testid="stExpander"] details {{ background:{BEIGE}; border:1px solid {RULE}; border-radius:5px; }}
+      [data-testid="stExpander"] summary {{ font-family:{SANS} !important; font-size:.84rem; color:{LEATHER}; }}
+      [data-testid="stExpander"] p, [data-testid="stExpander"] li {{ font-family:{SANS} !important; font-size:.84rem; }}
+
+      .empty-state {{ font-family:{SANS}; color:{MUTED}; font-style:italic; font-size:.86rem; padding:.4rem 0; }}
 
       /* Sidebar's three button groups (title / section / star rating) --
          real st.button elements (see main body), not radios, so the
          active/inactive states are genuine buttons rather than CSS
-         pretending a radio circle is one. All three share this styling;
-         a visible border on EVERY button (not just the active one) is
-         deliberate -- an invisible border on inactive items reads as
-         plain text, not as "this is a button you can click". */
-      .nav-heading {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:.72rem;
-        text-transform:uppercase; letter-spacing:.7px; font-weight:700; margin:1.1rem 0 .7rem; line-height:1.4; }}
+         pretending a radio circle is one. Inactive items now use a pale
+         fill with only a whisper of a border; the SELECTED item is the
+         one that earns a real border + sand background, so the eye lands
+         on it rather than on six competing outlines. */
+      .nav-heading {{ font-family:{SANS}; color:{MUTED}; font-size:.68rem;
+        text-transform:uppercase; letter-spacing:.8px; font-weight:600; margin:1.1rem 0 .7rem; line-height:1.4; }}
       .st-key-title_bar, .st-key-nav_bar, .st-key-bucket_bar {{
         display:flex; flex-direction:column; gap:.22rem;
       }}
       .st-key-title_bar button, .st-key-nav_bar button, .st-key-bucket_bar button {{
-        font-family:'Playfair Display', serif !important; font-size:.82rem !important;
-        line-height:1.2 !important; justify-content:flex-start !important; text-align:left !important;
-        border-radius:5px !important; padding:.25rem .55rem !important; min-height:0 !important;
-        border:1px solid {RULE} !important; background:{CARD} !important; color:{BODY} !important;
-        box-shadow:none !important;
+        font-family:{SANS} !important; font-size:.82rem !important; font-weight:400 !important;
+        line-height:1.35 !important; justify-content:flex-start !important; text-align:left !important;
+        border-radius:6px !important; padding:.32rem .7rem !important; min-height:0 !important;
+        border:1px solid rgba(217,201,168,.5) !important; background:rgba(255,251,240,.55) !important;
+        color:{BODY} !important; box-shadow:none !important; transition:background .12s ease;
       }}
       .st-key-title_bar button[kind="secondary"]:hover,
       .st-key-nav_bar button[kind="secondary"]:hover,
       .st-key-bucket_bar button[kind="secondary"]:hover {{
-        border-color:{LEATHER} !important; color:{LEATHER} !important;
+        background:rgba(224,210,180,.55) !important; color:{INK} !important;
       }}
       .st-key-title_bar button[kind="primary"],
       .st-key-nav_bar button[kind="primary"],
       .st-key-bucket_bar button[kind="primary"] {{
-        background:rgba(138,90,43,0.16) !important; color:{LEATHER} !important;
-        border:1.5px solid {LEATHER} !important; font-weight:700 !important;
+        background:{SAND} !important; color:{INK} !important;
+        border:1px solid {RULE} !important; border-left:3px solid {LEATHER} !important;
+        font-weight:600 !important;
       }}
 
       /* Sub-tabs (e.g. the per-aspect quote tabs within Review voices) */
-      div[data-testid="stRadio"] label {{ font-family:'EB Garamond', serif !important; }}
-      .stTabs [data-baseweb="tab-list"] button p {{ font-family:'EB Garamond', serif !important; font-size:1rem; }}
-      .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {{ border-bottom:3px solid {LEATHER} !important; }}
-      .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] p {{ color:{INK} !important; font-weight:700 !important; }}
+      div[data-testid="stRadio"] label {{ font-family:{SANS} !important; }}
+      .stTabs [data-baseweb="tab-list"] button p {{ font-family:{SANS} !important; font-size:.86rem; }}
+      .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {{ border-bottom:2px solid {LEATHER} !important; }}
+      .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] p {{ color:{INK} !important; font-weight:600 !important; }}
+
+      /* "Show N more" (quotes) and any other in-content button: interface
+         text, not display serif. Scoped away from the sidebar groups above. */
+      [data-testid="stMain"] button {{ font-family:{SANS} !important; font-size:.82rem !important; }}
     </style>
     """, unsafe_allow_html=True)
 
 
 def chapter(n: str, title: str):
-    st.markdown(f"<div class='chapter'><span class='n'>{n}</span>{title}</div>", unsafe_allow_html=True)
+    st.markdown(
+        f"<div class='chapter'><span class='n'>{n}</span><span class='t'>{title}</span></div>",
+        unsafe_allow_html=True,
+    )
 
 
 def render_verdict_card(verdict_result: dict, factor_rows: list[dict]) -> str:
@@ -667,11 +828,25 @@ def render_verdict_card(verdict_result: dict, factor_rows: list[dict]) -> str:
         f"{by_factor['Rating strength']} rating · {by_factor['Review evidence'].lower()} evidence · "
         f"{by_factor['Reader disagreement'].lower()} disagreement"
     )
+    # Same three numbers as the evidence line, shown as labelled chips on
+    # the card's right-hand side; flex-wrap drops them below the verdict at
+    # narrow widths (see .verdict-card in inject_css).
+    chips = "".join(
+        f"<div class='vchip'><span class='k'>{label}</span> <span class='v'>{by_factor[factor]}</span></div>"
+        for label, factor in (
+            ("Rating", "Rating strength"),
+            ("Evidence", "Review evidence"),
+            ("Disagreement", "Reader disagreement"),
+        )
+    )
     return (
         f"<div class='verdict-card {good}'>"
+        f"<div class='vmain'>"
         f"<div class='vlabel'>Stocking verdict</div>"
         f"<div class='vtext'>{verdict_result['verdict']}</div>"
         f"<div class='vevidence'>{evidence_line}</div>"
+        f"</div>"
+        f"<div class='vchips'>{chips}</div>"
         f"</div>"
     )
 
@@ -745,34 +920,42 @@ def render_overview(data: dict, title_id: str, bucket: str, subset_review_ids: f
             body = build_fallback_brief(context)
         render_brief_card(body)
     with right:
-        st.markdown(f"<div class='compact-caption'>Where approval meets reservation</div>", unsafe_allow_html=True)
-        aspects_here = (
-            aspect_table(data["sentiment"], title_id) if bucket == "All reviews"
-            else filtered_aspect_table(data["sentiment"], subset_review_ids, title_id)
-        )
-        if aspects_here["mentions"].ge(MIN_ASPECT_SUPPORT).any():
-            st.altair_chart(sentiment_chart(aspects_here), width='stretch')
-        else:
+        # A real container, not an HTML div spanning two markdown calls
+        # (those are independent DOM siblings and can't wrap a native
+        # altair_chart/expander placed between them) -- gives the chart the
+        # same card treatment the brief has, instead of sitting bare on the
+        # page background next to a boxed neighbour.
+        with st.container(key="chart_card"):
             st.markdown(
-                "<div class='empty-state'>Not enough tagged sentences in this filter to show "
-                "reliable aspect sentiment.</div>", unsafe_allow_html=True,
+                "<div class='compact-caption'><b>Aspect sentiment</b></div>", unsafe_allow_html=True,
             )
-        st.markdown(
-            f"<div class='compact-caption'>Net sentiment ranges from &minus;100 to +100. Only aspects with "
-            f"at least {MIN_ASPECT_SUPPORT} tagged sentences are shown."
-            + (f" Reflects the <b>{bucket}</b> filter." if bucket != "All reviews" else "")
-            + "</div>",
-            unsafe_allow_html=True,
-        )
-        with st.expander("How aspect sentiment is calculated"):
-            st.caption(
-                "Each bar is net sentiment for that aspect: the % of tagged sentences read as positive "
-                "('approval') minus the % read as negative ('reservation'), with zero at the vertical "
-                f"line. Aspects need at least {MIN_ASPECT_SUPPORT} tagged sentences to appear here -- the "
-                "same evidence floor the brief on the left uses -- so a title can show fewer than four "
-                "bars, and this chart never disagrees with what the brief says about which aspects are "
-                "reliable."
+            aspects_here = (
+                aspect_table(data["sentiment"], title_id) if bucket == "All reviews"
+                else filtered_aspect_table(data["sentiment"], subset_review_ids, title_id)
             )
+            if aspects_here["mentions"].ge(MIN_ASPECT_SUPPORT).any():
+                st.altair_chart(sentiment_chart(aspects_here), width='stretch')
+            else:
+                st.markdown(
+                    "<div class='empty-state'>Not enough tagged sentences in this filter to show "
+                    "reliable aspect sentiment.</div>", unsafe_allow_html=True,
+                )
+            st.markdown(
+                f"<div class='compact-caption'>Net sentiment ranges from &minus;100 to +100. Only aspects with "
+                f"at least {MIN_ASPECT_SUPPORT} tagged sentences are shown."
+                + (f" Reflects the <b>{bucket}</b> filter." if bucket != "All reviews" else "")
+                + "</div>",
+                unsafe_allow_html=True,
+            )
+            with st.expander("How aspect sentiment is calculated"):
+                st.caption(
+                    "Each bar is net sentiment for that aspect: the % of tagged sentences read as positive "
+                    "('approval') minus the % read as negative ('reservation'), with zero at the vertical "
+                    f"line. Aspects need at least {MIN_ASPECT_SUPPORT} tagged sentences to appear here -- the "
+                    "same evidence floor the brief on the left uses -- so a title can show fewer than four "
+                    "bars, and this chart never disagrees with what the brief says about which aspects are "
+                    "reliable."
+                )
 
     with st.expander("Why this verdict?"):
         st.caption(
@@ -797,7 +980,15 @@ def render_reader_language(data: dict, title_id: str, bucket: str, subset_review
         # legibly sized instead.
         n = len(cloud_terms)
         weights = {row.term: (n - i) for i, row in enumerate(cloud_terms.itertuples())}
-        st.image(wordcloud_png(weights), width='stretch')
+        # Centred in a real card (st.container(key=...), flex-centred via
+        # CSS -- see .st-key-cloud_frame) rather than left-aligned in half
+        # a column: a decorative "fingerprint" should read as a composed
+        # illustration, not a stray image stuck to one edge. The narrower
+        # middle column also keeps it from stretching back up to full page
+        # width and dominating the analytical charts below it.
+        with st.container(key="cloud_frame"):
+            _, mid, _ = st.columns([1, 3, 1])
+            mid.image(wordcloud_png(weights), width='stretch')
     else:
         st.markdown("<div class='empty-state'>No themes surfaced in this filter.</div>", unsafe_allow_html=True)
     st.markdown(
@@ -1018,63 +1209,67 @@ overall_net = net_sentiment(book_sent.loc[book_sent.aspect == "overall", "sentim
 book_reviews = data["reviews"][data["reviews"].title_id == title_id]
 
 # --- Persistent compact header: title, KPIs, verdict, filter -- shown
-# above the view branch below, so it never has to be repeated per view. ---
-st.markdown(f"<div class='book-title'>{title}</div>", unsafe_allow_html=True)
+# above the view branch below, so it never has to be repeated per view.
+# Wrapped in a real st.container (see .st-key-header_card) so the whole
+# cluster reads as one framed unit, with the verdict card still visibly
+# nested inside it via its own fill/accent. ---
+with st.container(key="header_card"):
+    st.markdown(f"<div class='book-title'>{title}</div>", unsafe_allow_html=True)
 
-k1, k2, k3, k4 = st.columns(4)
-k1.metric(
-    "Reviews read", f"{int(row.review_count):,}",
-    help="The number of reader reviews for this title that were fed into every analysis on this page.",
-)
-k2.metric(
-    "Average rating", f"{row.rating_mean:.2f} ★",
-    help="Mean of the 1-5 star ratings readers gave this title on the review platform.",
-)
-k3.metric(
-    "Overall sentiment", f"{overall_net:+d}",
-    help=(
-        "Net whole-review sentiment: % of reviews the sentiment model read as positive, minus % "
-        "read as negative, on a -100 (all negative) to +100 (all positive) scale. Independent of "
-        "the star rating -- it comes from the review TEXT, not the star click."
-    ),
-)
-k4.metric(
-    "Rating dispersion (σ)", f"{row.rating_std:.2f}",
-    help=(
-        "Standard deviation of this title's star ratings. Measures SPREAD -- how much readers "
-        "disagree with each other -- not whether opinion is genuinely bimodal ('love it or hate "
-        "it'), which would need the full rating distribution shape, not just this one number. "
-        "Typical range in this dataset is roughly 0.7-1.4; higher means less predictable, more "
-        "disagreement among readers, independent of whether the average is good or bad."
-    ),
-)
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric(
+        "Reviews read", f"{int(row.review_count):,}",
+        help="The number of reader reviews for this title that were fed into every analysis on this page.",
+    )
+    k2.metric(
+        "Average rating", f"{row.rating_mean:.2f} ★",
+        help="Mean of the 1-5 star ratings readers gave this title on the review platform.",
+    )
+    k3.metric(
+        "Overall sentiment", f"{overall_net:+d}",
+        help=(
+            "Net whole-review sentiment: % of reviews the sentiment model read as positive, minus % "
+            "read as negative, on a -100 (all negative) to +100 (all positive) scale. Independent of "
+            "the star rating -- it comes from the review TEXT, not the star click."
+        ),
+    )
+    k4.metric(
+        "Rating dispersion (σ)", f"{row.rating_std:.2f}",
+        help=(
+            "Standard deviation of this title's star ratings. Measures SPREAD -- how much readers "
+            "disagree with each other -- not whether opinion is genuinely bimodal ('love it or hate "
+            "it'), which would need the full rating distribution shape, not just this one number. "
+            "Typical range in this dataset is roughly 0.7-1.4; higher means less predictable, more "
+            "disagreement among readers, independent of whether the average is good or bad."
+        ),
+    )
 
-neg_count = negative_content_aspect_count(data["sentiment"], title_id)
-verdict_result = calculate_stock_verdict(
-    rating_mean=float(row.rating_mean),
-    review_count=int(row.review_count),
-    overall_net_sentiment=overall_net,
-    rating_std=float(row.rating_std),
-    negative_content_aspect_count=neg_count,
-)
-factor_rows = verdict_factor_rows(
-    rating_mean=float(row.rating_mean),
-    review_count=int(row.review_count),
-    overall_net_sentiment=overall_net,
-    rating_std=float(row.rating_std),
-    negative_content_aspect_count=neg_count,
-)
-st.markdown(render_verdict_card(verdict_result, factor_rows), unsafe_allow_html=True)
+    neg_count = negative_content_aspect_count(data["sentiment"], title_id)
+    verdict_result = calculate_stock_verdict(
+        rating_mean=float(row.rating_mean),
+        review_count=int(row.review_count),
+        overall_net_sentiment=overall_net,
+        rating_std=float(row.rating_std),
+        negative_content_aspect_count=neg_count,
+    )
+    factor_rows = verdict_factor_rows(
+        rating_mean=float(row.rating_mean),
+        review_count=int(row.review_count),
+        overall_net_sentiment=overall_net,
+        rating_std=float(row.rating_std),
+        negative_content_aspect_count=neg_count,
+    )
+    st.markdown(render_verdict_card(verdict_result, factor_rows), unsafe_allow_html=True)
 
-mask = bucket_mask(book_reviews, bucket)
-subset_review_ids = frozenset(book_reviews.loc[mask, "review_id"])
-subset_size = len(subset_review_ids)
-st.markdown(
-    f"<div class='compact-caption'>Analysing <b>{subset_size:,}</b> of {int(row.review_count):,} reviews "
-    f"({subset_size / row.review_count:.0%}). Whole-book KPIs remain fixed; aspects, themes and quotes "
-    "below reflect this filter.</div>",
-    unsafe_allow_html=True,
-)
+    mask = bucket_mask(book_reviews, bucket)
+    subset_review_ids = frozenset(book_reviews.loc[mask, "review_id"])
+    subset_size = len(subset_review_ids)
+    st.markdown(
+        f"<div class='compact-caption'>Analysing <b>{subset_size:,}</b> of {int(row.review_count):,} reviews "
+        f"({subset_size / row.review_count:.0%}). Whole-book KPIs remain fixed; aspects, themes and quotes "
+        "below reflect this filter.</div>",
+        unsafe_allow_html=True,
+    )
 
 if nav_view == "Overview":
     render_overview(data, title_id, bucket, subset_review_ids, verdict_result, factor_rows, neg_count)
@@ -1085,4 +1280,9 @@ elif nav_view == "Review voices":
 else:
     render_model_quality(data)
 
-st.markdown(f"<div style='text-align:center;color:{MUTED};font-style:italic;margin-top:2rem;border-top:1px solid {RULE};padding-top:1rem;'>Book Reviews Intelligence · an NLP reading of reader sentiment</div>", unsafe_allow_html=True)
+st.markdown(
+    f"<div style='text-align:center;font-family:{DISPLAY};font-style:italic;font-size:.72rem;color:{MUTED};"
+    f"margin-top:2.4rem;border-top:1px solid {RULE};padding:1.3rem 0 1.6rem;'>"
+    "Book Reviews Intelligence · an NLP reading of reader sentiment</div>",
+    unsafe_allow_html=True,
+)

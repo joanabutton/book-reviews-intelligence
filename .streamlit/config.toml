@@ -1,9 +1,14 @@
-# Base theme — a warm parchment palette so Streamlit's own widgets match the
-# custom CSS in app/streamlit_app.py (no white flash before the CSS loads).
+# Base theme — a warm parchment palette so Streamlit's own widgets/native
+# chrome (toolbar, header) match the custom CSS in app/streamlit_app.py (no
+# flash of an old colour before the CSS loads, and no mismatch in any
+# native element the CSS doesn't reach). Keep these in sync with
+# PARCHMENT/SIDEBAR_BG/INK in streamlit_app.py -- this file is read
+# independently of that CSS, so updating one without the other is exactly
+# what left the top toolbar showing the old, more saturated cream.
 [theme]
 base = "light"
-primaryColor = "#8a5a2b"            # bookbinding leather
-backgroundColor = "#efe6d2"         # parchment page
-secondaryBackgroundColor = "#f6efdb" # cream card
-textColor = "#3b2a1a"               # walnut ink
+primaryColor = "#8a5a2b"             # bookbinding leather
+backgroundColor = "#FCF9F6"          # page (matches PARCHMENT)
+secondaryBackgroundColor = "#F8F4EF" # sidebar (matches SIDEBAR_BG)
+textColor = "#2e2013"                # walnut ink (matches INK)
 font = "serif"
