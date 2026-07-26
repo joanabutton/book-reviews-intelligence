@@ -40,13 +40,20 @@ A measured caveat worth reporting, not hiding
 With only six documents, IDF has very little to work with. A term
 appearing in all six books gets idf = log(6/6) + 1 = 1, i.e. no penalty
 at all, so generic review vocabulary ("book", "read", "one", "good")
-survives into every title's top terms alongside the genuinely
-distinctive ones ("aslan", "tolkien", "dorothy"). This is a real
-limitation of the chosen document granularity rather than a bug, and it
-illustrates the guide's point about *why* IDF exists by showing what
-happens when the document count is too small for it to bite. Name it on
-the Limitations slide; it is also a fair reason to expect KeyBERT to
-outperform this baseline.
+would otherwise survive into every title's top terms. Separately, a term
+appearing in only ONE of the six documents gets the maximum possible IDF
+weight, which means a book's own title/author words ("harry", "potter",
+"rowling") mathematically dominate that book's column -- a review saying
+"Harry Potter" is not a finding, since every review of it will say so.
+`top_terms_per_title` below filters both failure modes out via
+`utils.REVIEW_BOILERPLATE_STOPWORDS` (generic, same list `keyword_extraction.py`
+and `ner.py` use) and a per-title title/author exclude set (see
+`utils.title_author_stopwords`) -- this is the same "corpus-specific
+stopword" fix the Text Processing guide's own worked example illustrates
+(Gerard Salton's surname dominating a ranking until a second stopword
+pass was applied), just automated per-book instead of hand-picked once.
+Name the underlying IDF limitation on the Limitations slide regardless;
+it is also a fair reason to expect KeyBERT to outperform this baseline.
 
 Input
 -----
@@ -65,6 +72,8 @@ from pathlib import Path
 import pandas as pd
 from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
 
+from utils import REVIEW_BOILERPLATE_STOPWORDS, build_title_author_stopwords, term_is_excluded
+
 # Unigrams and bigrams. The study guide's stated motivation for n-grams is
 # capturing context that single words miss -- its example being "not good",
 # a bigram whose meaning is the opposite of its parts. That matters directly
@@ -81,12 +90,19 @@ def build_documents(reviews: pd.DataFrame, text_col: str = "review_text_normaliz
     """
     Collapse reviews into one document per book.
 
-    Returns a frame of `title_id, title, document` where `document` is
-    every normalized review for that title concatenated.
+    Returns a frame of `title_id, title, authors, document` where
+    `document` is every normalized review for that title concatenated.
+    `authors` is carried through (not just `title`) so
+    `top_terms_per_title` can build each book's title/author exclude set
+    without a second join back to `reviews`.
     """
     return (
         reviews.groupby("title_id", observed=True)
-        .agg(title=("title", "first"), document=(text_col, lambda s: " ".join(s.fillna("").astype(str))))
+        .agg(
+            title=("title", "first"),
+            authors=("authors", "first"),
+            document=(text_col, lambda s: " ".join(s.fillna("").astype(str))),
+        )
         .reset_index()
     )
 
@@ -131,7 +147,17 @@ def describe_sparsity(matrix) -> dict:
 
 def top_terms_per_title(matrix, vectorizer, documents: pd.DataFrame, n: int = 20) -> pd.DataFrame:
     """
-    Extract the n highest-weighted terms for each book.
+    Extract the n highest-weighted, non-self-referential terms for each
+    book.
+
+    Walks each book's ranking from the top, skipping any term matching
+    `REVIEW_BOILERPLATE_STOPWORDS` (generic review vocabulary, same
+    across all books) or that book's own title/author words (via
+    `build_title_author_stopwords` -- e.g. "harry"/"potter"/"rowling" for
+    Harry Potter), so the reported top-n are genuinely distinctive rather
+    than the label of the book being reviewed. See the module docstring's
+    "measured caveat" section for why unfiltered TF-IDF surfaces exactly
+    these terms by construction, not by accident.
 
     Returns `title_id, title, term, score, rank` -- deliberately the same
     shape as the keywords table `keyword_extraction.py` produces
@@ -141,21 +167,32 @@ def top_terms_per_title(matrix, vectorizer, documents: pd.DataFrame, n: int = 20
     """
     terms = vectorizer.get_feature_names_out()
     dense = matrix.toarray()
+    title_author_map = build_title_author_stopwords(documents)
 
     rows = []
     for i, row in enumerate(dense):
-        top_idx = row.argsort()[::-1][:n]
-        for rank, idx in enumerate(top_idx, start=1):
-            if row[idx] > 0:
-                rows.append(
-                    {
-                        "title_id": documents.loc[i, "title_id"],
-                        "title": documents.loc[i, "title"],
-                        "term": terms[idx],
-                        "score": float(row[idx]),
-                        "rank": rank,
-                    }
-                )
+        title_id = documents.loc[i, "title_id"]
+        exclude = REVIEW_BOILERPLATE_STOPWORDS | title_author_map.get(title_id, set())
+
+        rank = 0
+        for idx in row.argsort()[::-1]:
+            if row[idx] <= 0:
+                break
+            term = terms[idx]
+            if term_is_excluded(term, exclude):
+                continue
+            rank += 1
+            rows.append(
+                {
+                    "title_id": title_id,
+                    "title": documents.loc[i, "title"],
+                    "term": term,
+                    "score": float(row[idx]),
+                    "rank": rank,
+                }
+            )
+            if rank >= n:
+                break
 
     return pd.DataFrame(rows, columns=["title_id", "title", "term", "score", "rank"])
 

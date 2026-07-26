@@ -1,61 +1,61 @@
-title_id,entity_text,entity_type,mention_count
-22d4716bc6cf,Narnia,GPE,163
-22d4716bc6cf,Witch,ORG,109
-22d4716bc6cf,Aslan,PERSON,105
-22d4716bc6cf,Lucy,PERSON,94
-22d4716bc6cf,Peter,PERSON,80
-22d4716bc6cf,Susan,PERSON,77
-22d4716bc6cf,Lewis,PERSON,67
-22d4716bc6cf,C.S. Lewis,PERSON,65
-22d4716bc6cf,the White Witch,ORG,51
-22d4716bc6cf,Wardrobe,PERSON,46
-367bfeb5ade8,Tolkien,ORG,566
-367bfeb5ade8,Rings,ORG,502
-367bfeb5ade8,Hobbit,ORG,238
-367bfeb5ade8,LOTR,ORG,215
-367bfeb5ade8,Tolkien,PERSON,203
-367bfeb5ade8,Middle Earth,LOC,146
-367bfeb5ade8,Frodo,ORG,115
-367bfeb5ade8,Sam,PERSON,82
-367bfeb5ade8,Amazon,ORG,76
-367bfeb5ade8,The Lord of the Rings,WORK_OF_ART,73
-4024506ccb34,Wonderland,GPE,152
-4024506ccb34,Alice,PERSON,140
-4024506ccb34,Alice,ORG,70
-4024506ccb34,Lewis Carroll,PERSON,55
-4024506ccb34,Carroll,ORG,43
-4024506ccb34,Disney,ORG,43
-4024506ccb34,Alice's Adventures,ORG,33
-4024506ccb34,Alice,GPE,29
-4024506ccb34,Kindle,LOC,22
-4024506ccb34,Lewis Carroll's,PERSON,20
-606ec6f46d80,Martin,ORG,531
-606ec6f46d80,Martin,PERSON,418
-606ec6f46d80,Cersei,PERSON,208
-606ec6f46d80,Brienne,GPE,183
-606ec6f46d80,Brienne,PERSON,173
-606ec6f46d80,Arya,PERSON,168
-606ec6f46d80,Sansa,PERSON,155
-606ec6f46d80,Jaime,ORG,137
-606ec6f46d80,HBO,ORG,93
-606ec6f46d80,Westeros,ORG,93
-a5282a255ff3,Dorothy,PERSON,77
-a5282a255ff3,L. Frank Baum,PERSON,31
-a5282a255ff3,Baum,ORG,26
-a5282a255ff3,Kansas,GPE,26
-a5282a255ff3,Baum,PERSON,24
-a5282a255ff3,The Wizard of Oz,WORK_OF_ART,21
-a5282a255ff3,The Wonderful Wizard of Oz,WORK_OF_ART,17
-a5282a255ff3,the Wizard of Oz,ORG,16
-a5282a255ff3,The Wonderful Wizard of Oz,ORG,14
-a5282a255ff3,the Emerald City,GPE,14
-de33e994c1d8,Harry Potter,PERSON,1616
-de33e994c1d8,Harry,PERSON,1035
-de33e994c1d8,Hogwarts,PERSON,313
-de33e994c1d8,J.K. Rowling,PERSON,250
-de33e994c1d8,Rowling,GPE,245
-de33e994c1d8,Ron,PERSON,223
-de33e994c1d8,Hagrid,GPE,213
-de33e994c1d8,Wizardry,ORG,133
-de33e994c1d8,the Harry Potter,WORK_OF_ART,123
-de33e994c1d8,Rowling,PERSON,121
+title_id,mention_count,entity_text,entity_type,type_group
+22d4716bc6cf,167,Narnia,GPE,Places
+22d4716bc6cf,112,Lucy Pevensie,PERSON,People
+22d4716bc6cf,110,Will Aslan,PERSON,People
+22d4716bc6cf,85,Peter Pan,PERSON,People
+22d4716bc6cf,39,Chronicles of Narnia,ORG,Works / institutions
+22d4716bc6cf,35,London,GPE,Places
+22d4716bc6cf,32,Jesus Christ,PERSON,People
+22d4716bc6cf,23,Nephew,PERSON,People
+22d4716bc6cf,21,Tumnus,PERSON,People
+22d4716bc6cf,21,Edmund Pevensie,PERSON,People
+367bfeb5ade8,166,early Middle Earth,LOC,Places
+367bfeb5ade8,56,Hobbits Merry,PERSON,People
+367bfeb5ade8,52,Bilbo,GPE,Places
+367bfeb5ade8,50,Peter Jackson Trilogy,PERSON,People
+367bfeb5ade8,48,J.R.R. Tolkein,PERSON,People
+367bfeb5ade8,42,Legolas,PERSON,People
+367bfeb5ade8,41,Rob Inglis,PERSON,People
+367bfeb5ade8,40,Frodo Baggins,PERSON,People
+367bfeb5ade8,40,Gollum reach Mordor,ORG,Works / institutions
+367bfeb5ade8,37,Shire Calendar,PERSON,People
+4024506ccb34,43,Disney,ORG,Works / institutions
+4024506ccb34,26,Queen of Hearts,WORK_OF_ART,Works / institutions
+4024506ccb34,17,Mad Hatter,WORK_OF_ART,Works / institutions
+4024506ccb34,14,Camille Rose Garcia,PERSON,People
+4024506ccb34,12,Through the Looking Glass,WORK_OF_ART,Works / institutions
+4024506ccb34,11,Cheshire Cat,LOC,Places
+4024506ccb34,11,Caterpillar,ORG,Works / institutions
+4024506ccb34,10,John Tenniel,PERSON,People
+4024506ccb34,10,Duchess,LOC,Places
+4024506ccb34,10,Jim Dale,PERSON,People
+606ec6f46d80,305,Brienne,GPE,Places
+606ec6f46d80,261,Cersei Lannister,PERSON,People
+606ec6f46d80,230,Sansa Stark,PERSON,People
+606ec6f46d80,191,Arya Stark,PERSON,People
+606ec6f46d80,170,Jaime,ORG,Works / institutions
+606ec6f46d80,136,Dance with Dragons,ORG,Works / institutions
+606ec6f46d80,113,Dorne POV's,PERSON,People
+606ec6f46d80,97,Robert Jordan Disease,PERSON,People
+606ec6f46d80,96,Jon Snow,PERSON,People
+606ec6f46d80,89,Maester Samwell Tarly,PERSON,People
+a5282a255ff3,81,Dorothy Gale,PERSON,People
+a5282a255ff3,33,Cowardly Lion,ORG,Works / institutions
+a5282a255ff3,26,Kansas,GPE,Places
+a5282a255ff3,20,Emerald City,GPE,Places
+a5282a255ff3,15,Toto,PERSON,People
+a5282a255ff3,14,Tin Woodman,PERSON,People
+a5282a255ff3,14,Judy Garland,PERSON,People
+a5282a255ff3,13,Scarecrow,LOC,Places
+a5282a255ff3,11,China,GPE,Places
+a5282a255ff3,9,Munchkins,PERSON,People
+de33e994c1d8,213,Hagrid,GPE,Places
+de33e994c1d8,207,Hermione Granger,PERSON,People
+de33e994c1d8,132,Cousin Dudley Dursley,PERSON,People
+de33e994c1d8,114,Uncle Vernon,PERSON,People
+de33e994c1d8,109,Dursleys,PERSON,People
+de33e994c1d8,93,Jim Dale,PERSON,People
+de33e994c1d8,88,Quidditch,PERSON,People
+de33e994c1d8,72,Dursley,GPE,Places
+de33e994c1d8,72,Draco Malfoy,ORG,Works / institutions
+de33e994c1d8,71,Profesor Snape,ORG,Works / institutions
