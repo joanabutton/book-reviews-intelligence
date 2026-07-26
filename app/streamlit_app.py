@@ -31,6 +31,25 @@ REPO = Path(__file__).resolve().parent.parent
 PROCESSED = REPO / "data" / "processed"
 sys.path.insert(0, str(REPO / "src"))
 
+# calculate_stock_verdict is a pure, deterministic function (no model, no
+# API) -- safe and cheap to call on every rerun. build_book_context /
+# build_fallback_brief are only used in the fallback path (a title with no
+# pre-generated row in staff_pick_reports.csv), reusing the exact same
+# logic llm_report.py's own batch generation uses, rather than duplicating it.
+from llm_report import (
+    CONTENT_ASPECTS,
+    MIN_ASPECT_SUPPORT,
+    build_book_context,
+    build_fallback_brief,
+    calculate_stock_verdict,
+)
+
+# Verdicts that map to the existing "good" (olive/approval) stamp colour;
+# everything else uses the existing default (terracotta/reservation) stamp
+# -- reusing the two colours already in the visual design rather than
+# inventing a third for the two new middle verdicts.
+POSITIVE_VERDICTS = {"Feature prominently", "Stock confidently"}
+
 # --- Palette: warm, literary, architectural -------------------------------
 PARCHMENT = "#efe6d2"   # page
 CARD = "#f7f0dc"        # lighter cream card
@@ -65,6 +84,17 @@ FONT_PATH = next((p for p in _FONT_CANDIDATES if Path(p).exists()), None)
 # --- Data -----------------------------------------------------------------
 @st.cache_data
 def load_data() -> dict:
+    """
+    Loads every processed table the dashboard needs, ONCE per distinct
+    set of underlying files -- @st.cache_data means this whole function
+    (including the staff_pick_reports.csv read, the only OpenAI-derived
+    data here) does not re-run on every widget interaction/rerun; it only
+    re-runs if the files on disk change or the cache is explicitly
+    cleared. The OpenAI API itself is never called from this app -- only
+    from src/llm_report.py's own offline batch script -- so there is no
+    live API cost to cache against in the first place, only the cost of
+    re-reading CSVs, which this decorator already avoids.
+    """
     read = lambda name: pd.read_csv(PROCESSED / name)
     data = {
         "stats": read("book_stats.csv"),
@@ -79,6 +109,11 @@ def load_data() -> dict:
         PROCESSED / "reviews_selected.csv",
         usecols=["review_id", "title_id", "rating", "review_text_clean"],
     )
+    # Only needed for the fallback-brief path (see build_book_context call
+    # below) when a title has no pre-generated report row.
+    data["book_meta"] = pd.read_csv(
+        PROCESSED / "reviews_selected.csv", usecols=["title_id", "categories"]
+    ).drop_duplicates("title_id")
     return data
 
 
@@ -97,14 +132,21 @@ def aspect_table(sentiment: pd.DataFrame, title_id: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def split_verdict(report: str) -> tuple[str, str]:
-    """Return (body_without_verdict_line, verdict_text). Robust to both
-    '**Verdict: X**' and '**Verdict:** X' shapes the LLM produced."""
-    lines = [ln for ln in report.splitlines() if ln.strip()]
-    if lines and "verdict" in lines[0].lower():
-        verdict = re.sub(r"\*+|verdict:?", "", lines[0], flags=re.IGNORECASE).strip(" .*")
-        return "\n\n".join(lines[1:]).strip(), verdict
-    return report.strip(), ""
+def negative_content_aspect_count(sentiment: pd.DataFrame, title_id: str) -> int:
+    """
+    How many of the tracked LITERARY aspects (not edition/price -- see
+    CONTENT_ASPECTS in llm_report.py) score net-negative with enough
+    tagged sentences to trust (MIN_ASPECT_SUPPORT), for this book. The
+    one input to calculate_stock_verdict() the dashboard has to derive
+    itself rather than read directly off book_stats.csv.
+    """
+    book = sentiment[sentiment.title_id == title_id]
+    count = 0
+    for aspect in CONTENT_ASPECTS:
+        labels = book.loc[book.aspect == aspect, "sentiment_label"]
+        if len(labels) >= MIN_ASPECT_SUPPORT and net_sentiment(labels) < 0:
+            count += 1
+    return count
 
 
 @st.cache_data
@@ -249,10 +291,32 @@ book_reviews = data["reviews"][data["reviews"].title_id == title_id]
 
 st.markdown(f"<h2 style='font-style:italic;margin-bottom:.2rem;'>{title}</h2>", unsafe_allow_html=True)
 k1, k2, k3, k4 = st.columns(4)
-k1.metric("Reviews read", f"{int(row.review_count):,}")
-k2.metric("Average rating", f"{row.rating_mean:.2f} ★")
-k3.metric("Overall sentiment", f"{overall_net:+d}")
-k4.metric("Divisiveness (σ)", f"{row.rating_std:.2f}")
+k1.metric(
+    "Reviews read", f"{int(row.review_count):,}",
+    help="The number of reader reviews for this title that were fed into every analysis on this page.",
+)
+k2.metric(
+    "Average rating", f"{row.rating_mean:.2f} ★",
+    help="Mean of the 1-5 star ratings readers gave this title on the review platform.",
+)
+k3.metric(
+    "Overall sentiment", f"{overall_net:+d}",
+    help=(
+        "Net whole-review sentiment: % of reviews the sentiment model read as positive, minus % "
+        "read as negative, on a -100 (all negative) to +100 (all positive) scale. Independent of "
+        "the star rating -- it comes from the review TEXT, not the star click."
+    ),
+)
+k4.metric(
+    "Rating dispersion (σ)", f"{row.rating_std:.2f}",
+    help=(
+        "Standard deviation of this title's star ratings. Measures SPREAD -- how much readers "
+        "disagree with each other -- not whether opinion is genuinely bimodal ('love it or hate "
+        "it'), which would need the full rating distribution shape, not just this one number. "
+        "Typical range in this dataset is roughly 0.7-1.4; higher means less predictable, more "
+        "disagreement among readers, independent of whether the average is good or bad."
+    ),
+)
 
 # --- The staff pick ---
 chapter("I", "The bookseller's brief")
@@ -262,21 +326,52 @@ st.markdown(
     "not a human review, and every point drawn from the numbers in this page.</div>",
     unsafe_allow_html=True,
 )
+neg_count = negative_content_aspect_count(data["sentiment"], title_id)
+verdict_result = calculate_stock_verdict(
+    rating_mean=float(row.rating_mean),
+    review_count=int(row.review_count),
+    overall_net_sentiment=overall_net,
+    rating_std=float(row.rating_std),
+    negative_content_aspect_count=neg_count,
+)
+
 left, right = st.columns([3, 2], gap="large")
 with left:
     if data["reports"] is not None and (data["reports"].title_id == title_id).any():
-        raw = data["reports"].loc[data["reports"].title_id == title_id, "report"].iloc[0]
-        body, verdict = split_verdict(raw)
-        # Render as uniform paragraphs: strip any markdown emphasis the LLM used
-        # so the brief reads at one consistent size/weight throughout.
-        paras = [re.sub(r"[*#`]+", "", p).strip() for p in body.split("\n") if p.strip()]
-        html = "".join(f"<p>{p}</p>" for p in paras)
-        st.markdown(f"<div class='brief'>{html}</div>", unsafe_allow_html=True)
-        if verdict:
-            good = "good" if "prominent" in verdict.lower() or "feature" in verdict.lower() else ""
-            st.markdown(f"<div class='stamp {good}'>Verdict — {verdict}</div>", unsafe_allow_html=True)
+        body = data["reports"].loc[data["reports"].title_id == title_id, "report"].iloc[0]
     else:
-        st.info("No staff-pick report yet. Run `python src/llm_report.py`.")
+        # Deterministic fallback -- no pre-generated row for this title (a
+        # new title added since llm_report.py last ran, or the API was
+        # unavailable at generation time). Reuses the exact same
+        # context-building logic as the offline generator, so the fallback
+        # brief is built from the same facts, just without the LLM's prose.
+        context = build_book_context(
+            title_id, data["sentiment"], data["keybert"], data["entities"],
+            data["stats"], data["book_meta"],
+        )
+        body = build_fallback_brief(context)
+
+    # Render as uniform paragraphs: strip any markdown emphasis the LLM used
+    # so the brief reads at one consistent size/weight throughout.
+    paras = [re.sub(r"[*#`]+", "", p).strip() for p in body.split("\n") if p.strip()]
+    html = "".join(f"<p>{p}</p>" for p in paras)
+    st.markdown(f"<div class='brief'>{html}</div>", unsafe_allow_html=True)
+
+    good = "good" if verdict_result["verdict"] in POSITIVE_VERDICTS else ""
+    st.markdown(
+        f"<div class='stamp {good}'>Verdict — {verdict_result['verdict']}</div>"
+        f"<div style='color:{MUTED};font-size:.85rem;font-style:italic;margin-top:.35rem;'>"
+        "Based on rating, review volume, sentiment strength and reader disagreement.</div>",
+        unsafe_allow_html=True,
+    )
+    with st.expander("Why this verdict?"):
+        st.caption(
+            "A decision heuristic for a shop with limited shelf space, not an objective "
+            "judgement of literary merit -- the same fixed rule applied to every title, "
+            "not tuned per book."
+        )
+        for reason in verdict_result["reasons"]:
+            st.markdown(f"- {reason}")
 with right:
     st.markdown(f"<div style='color:{MUTED};font-style:italic;margin-bottom:.3rem;'>Where approval turns to reservation</div>", unsafe_allow_html=True)
     st.altair_chart(sentiment_chart(aspect_table(data["sentiment"], title_id)), width='stretch')
