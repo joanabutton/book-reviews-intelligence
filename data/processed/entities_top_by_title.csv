@@ -1,36 +1,34 @@
 title_id,entity_text,entity_type,mention_count
 22d4716bc6cf,Narnia,GPE,163
-22d4716bc6cf,Witch,ORG,109
 22d4716bc6cf,Aslan,PERSON,105
 22d4716bc6cf,Lucy,PERSON,94
 22d4716bc6cf,Peter,PERSON,80
 22d4716bc6cf,Susan,PERSON,77
-22d4716bc6cf,Lewis,PERSON,67
-22d4716bc6cf,C.S. Lewis,PERSON,65
-22d4716bc6cf,the White Witch,ORG,51
-22d4716bc6cf,Wardrobe,PERSON,46
-367bfeb5ade8,Tolkien,ORG,566
-367bfeb5ade8,Rings,ORG,502
+22d4716bc6cf,London,GPE,35
+22d4716bc6cf,Nephew,PERSON,23
+22d4716bc6cf,Jesus,PERSON,21
+22d4716bc6cf,Edmund,PERSON,17
+22d4716bc6cf,Tumnus,PERSON,16
 367bfeb5ade8,Hobbit,ORG,238
 367bfeb5ade8,LOTR,ORG,215
-367bfeb5ade8,Tolkien,PERSON,203
 367bfeb5ade8,Middle Earth,LOC,146
 367bfeb5ade8,Frodo,ORG,115
 367bfeb5ade8,Sam,PERSON,82
 367bfeb5ade8,Amazon,ORG,76
-367bfeb5ade8,The Lord of the Rings,WORK_OF_ART,73
-4024506ccb34,Wonderland,GPE,152
-4024506ccb34,Alice,PERSON,140
-4024506ccb34,Alice,ORG,70
-4024506ccb34,Lewis Carroll,PERSON,55
-4024506ccb34,Carroll,ORG,43
+367bfeb5ade8,Alan Lee,PERSON,67
+367bfeb5ade8,Middle-Earth,LOC,63
+367bfeb5ade8,Frodo,PERSON,44
+367bfeb5ade8,Tolkein,PERSON,42
 4024506ccb34,Disney,ORG,43
-4024506ccb34,Alice's Adventures,ORG,33
-4024506ccb34,Alice,GPE,29
 4024506ccb34,Kindle,LOC,22
-4024506ccb34,Lewis Carroll's,PERSON,20
-606ec6f46d80,Martin,ORG,531
-606ec6f46d80,Martin,PERSON,418
+4024506ccb34,the Queen of Hearts,WORK_OF_ART,20
+4024506ccb34,Amazon,ORG,19
+4024506ccb34,Kindle,GPE,18
+4024506ccb34,the Mad Hatter,WORK_OF_ART,13
+4024506ccb34,Camille Rose Garcia,PERSON,11
+4024506ccb34,Jim Dale,PERSON,10
+4024506ccb34,John Tenniel,PERSON,10
+4024506ccb34,Tenniel,ORG,10
 606ec6f46d80,Cersei,PERSON,208
 606ec6f46d80,Brienne,GPE,183
 606ec6f46d80,Brienne,PERSON,173
@@ -39,23 +37,25 @@ title_id,entity_text,entity_type,mention_count
 606ec6f46d80,Jaime,ORG,137
 606ec6f46d80,HBO,ORG,93
 606ec6f46d80,Westeros,ORG,93
+606ec6f46d80,Jon Snow,PERSON,91
+606ec6f46d80,Thrones,ORG,84
 a5282a255ff3,Dorothy,PERSON,77
-a5282a255ff3,L. Frank Baum,PERSON,31
-a5282a255ff3,Baum,ORG,26
 a5282a255ff3,Kansas,GPE,26
-a5282a255ff3,Baum,PERSON,24
-a5282a255ff3,The Wizard of Oz,WORK_OF_ART,21
-a5282a255ff3,The Wonderful Wizard of Oz,WORK_OF_ART,17
-a5282a255ff3,the Wizard of Oz,ORG,16
-a5282a255ff3,The Wonderful Wizard of Oz,ORG,14
-a5282a255ff3,the Emerald City,GPE,14
-de33e994c1d8,Harry Potter,PERSON,1616
-de33e994c1d8,Harry,PERSON,1035
+a5282a255ff3,Judy Garland,PERSON,12
+a5282a255ff3,Lion,ORG,12
+a5282a255ff3,Munchkins,PERSON,9
+a5282a255ff3,Tin Woodman,PERSON,9
+a5282a255ff3,Amazon,ORG,8
+a5282a255ff3,Emerald City,GPE,8
+a5282a255ff3,Kindle,GPE,8
+a5282a255ff3,Scarecrow,LOC,8
 de33e994c1d8,Hogwarts,PERSON,313
-de33e994c1d8,J.K. Rowling,PERSON,250
-de33e994c1d8,Rowling,GPE,245
 de33e994c1d8,Ron,PERSON,223
 de33e994c1d8,Hagrid,GPE,213
 de33e994c1d8,Wizardry,ORG,133
-de33e994c1d8,the Harry Potter,WORK_OF_ART,123
-de33e994c1d8,Rowling,PERSON,121
+de33e994c1d8,Dudley,PERSON,114
+de33e994c1d8,Dursleys,PERSON,109
+de33e994c1d8,Hermione,PERSON,96
+de33e994c1d8,Hogwarts School of Witchcraft,ORG,82
+de33e994c1d8,Quidditch,PERSON,80
+de33e994c1d8,Jim Dale,PERSON,76

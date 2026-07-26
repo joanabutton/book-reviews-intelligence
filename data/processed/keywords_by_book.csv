@@ -1,91 +1,91 @@
 title_id,term,score,rank
-22d4716bc6cf,narnia,0.5433,1
-22d4716bc6cf,book,0.3881,2
-22d4716bc6cf,lion witch,0.5092,3
-22d4716bc6cf,witch wardrobe,0.4966,4
-22d4716bc6cf,chronicles narnia,0.6315,5
-22d4716bc6cf,lion,0.4068,6
-22d4716bc6cf,lewis,0.4313,7
-22d4716bc6cf,books,0.3745,8
-22d4716bc6cf,read book,0.3685,9
-22d4716bc6cf,read,0.2677,10
-22d4716bc6cf,wardrobe,0.3927,11
-22d4716bc6cf,land narnia,0.538,12
-22d4716bc6cf,chronicles,0.4095,13
-22d4716bc6cf,world narnia,0.5524,14
-22d4716bc6cf,narnia series,0.5639,15
-367bfeb5ade8,tolkien,0.5134,1
-367bfeb5ade8,lord rings,0.5382,2
-367bfeb5ade8,book,0.3952,3
-367bfeb5ade8,books,0.3963,4
-367bfeb5ade8,hobbit,0.4676,5
-367bfeb5ade8,read,0.2731,6
-367bfeb5ade8,lotr,0.4554,7
-367bfeb5ade8,trilogy,0.4356,8
-367bfeb5ade8,rings,0.3309,9
-367bfeb5ade8,reading,0.3518,10
-367bfeb5ade8,read book,0.3913,11
-367bfeb5ade8,edition,0.344,12
-367bfeb5ade8,fantasy,0.3606,13
-367bfeb5ade8,kindle,0.4892,14
-367bfeb5ade8,paperback,0.4665,15
-4024506ccb34,book,0.405,1
-4024506ccb34,wonderland,0.4773,2
-4024506ccb34,alice,0.4384,3
-4024506ccb34,read,0.2757,4
-4024506ccb34,alice wonderland,0.5512,5
-4024506ccb34,reading,0.3433,6
-4024506ccb34,lewis carroll,0.4963,7
-4024506ccb34,alice adventures,0.5503,8
-4024506ccb34,kindle,0.4955,9
-4024506ccb34,story,0.2883,10
-4024506ccb34,carroll,0.4051,11
-4024506ccb34,adventures wonderland,0.5251,12
-4024506ccb34,read book,0.399,13
-4024506ccb34,movie,0.2881,14
-4024506ccb34,books,0.3889,15
-606ec6f46d80,book,0.3818,1
-606ec6f46d80,martin,0.4016,2
-606ec6f46d80,books,0.3717,3
-606ec6f46d80,feast crows,0.4997,4
-606ec6f46d80,series,0.2966,5
-606ec6f46d80,books series,0.5105,6
-606ec6f46d80,game thrones,0.4876,7
-606ec6f46d80,characters,0.3256,8
-606ec6f46d80,book series,0.491,9
-606ec6f46d80,thrones,0.4468,10
-606ec6f46d80,tyrion,0.4153,11
-606ec6f46d80,cersei,0.4377,12
-606ec6f46d80,previous books,0.448,13
-606ec6f46d80,crows,0.4167,14
-606ec6f46d80,feast,0.3993,15
-a5282a255ff3,book,0.3942,1
-a5282a255ff3,oz,0.4236,2
-a5282a255ff3,movie,0.2889,3
-a5282a255ff3,read,0.2509,4
-a5282a255ff3,wizard oz,0.5807,5
-a5282a255ff3,dorothy,0.4629,6
-a5282a255ff3,read book,0.378,7
-a5282a255ff3,wizard,0.3432,8
-a5282a255ff3,reading,0.3227,9
-a5282a255ff3,story,0.2719,10
-a5282a255ff3,loved,0.2316,11
-a5282a255ff3,books,0.3867,12
-a5282a255ff3,kindle,0.4579,13
-a5282a255ff3,recommend,0.2861,14
-a5282a255ff3,book read,0.3975,15
-de33e994c1d8,potter,0.4751,1
-de33e994c1d8,harry potter,0.5092,2
-de33e994c1d8,harry,0.412,3
-de33e994c1d8,book,0.3854,4
-de33e994c1d8,books,0.378,5
-de33e994c1d8,rowling,0.4426,6
-de33e994c1d8,read,0.2703,7
-de33e994c1d8,reading,0.3512,8
-de33e994c1d8,read book,0.4001,9
-de33e994c1d8,potter sorcerer,0.4871,10
-de33e994c1d8,potter books,0.5538,11
-de33e994c1d8,hogwarts,0.4488,12
-de33e994c1d8,sorcerer stone,0.4714,13
-de33e994c1d8,potter series,0.541,14
-de33e994c1d8,read harry,0.5077,15
+22d4716bc6cf,narnia,0.5381,1
+22d4716bc6cf,chronicles narnia,0.6315,2
+22d4716bc6cf,chronicles,0.3923,3
+22d4716bc6cf,land narnia,0.5212,4
+22d4716bc6cf,children,0.2693,5
+22d4716bc6cf,world narnia,0.5456,6
+22d4716bc6cf,lucy,0.3839,7
+22d4716bc6cf,aslan,0.3761,8
+22d4716bc6cf,called narnia,0.5299,9
+22d4716bc6cf,fantasy,0.2843,10
+22d4716bc6cf,adventure,0.3701,11
+22d4716bc6cf,edmund lucy,0.3895,12
+22d4716bc6cf,tale,0.3492,13
+22d4716bc6cf,magical,0.281,14
+22d4716bc6cf,recommend,0.2543,15
+367bfeb5ade8,hobbit,0.4501,1
+367bfeb5ade8,fantasy,0.3224,2
+367bfeb5ade8,edition,0.3166,3
+367bfeb5ade8,lotr,0.43,4
+367bfeb5ade8,trilogy,0.4055,5
+367bfeb5ade8,middle earth,0.348,6
+367bfeb5ade8,paperback,0.4555,7
+367bfeb5ade8,literature,0.3808,8
+367bfeb5ade8,kindle,0.4817,9
+367bfeb5ade8,hobbits,0.4276,10
+367bfeb5ade8,editions,0.4055,11
+367bfeb5ade8,recommend,0.2712,12
+367bfeb5ade8,best,0.1903,13
+367bfeb5ade8,movies,0.2636,14
+367bfeb5ade8,hardcover,0.4556,15
+4024506ccb34,kindle,0.4709,1
+4024506ccb34,classic,0.1973,2
+4024506ccb34,illustrations,0.3787,3
+4024506ccb34,movie,0.273,4
+4024506ccb34,rabbit,0.4068,5
+4024506ccb34,tale,0.3608,6
+4024506ccb34,recommend,0.2547,7
+4024506ccb34,children,0.2716,8
+4024506ccb34,disney,0.3676,9
+4024506ccb34,characters,0.297,10
+4024506ccb34,enjoyed,0.2496,11
+4024506ccb34,rabbit hole,0.389,12
+4024506ccb34,child,0.2407,13
+4024506ccb34,fun,0.2323,14
+4024506ccb34,childhood,0.3427,15
+606ec6f46d80,characters,0.2879,1
+606ec6f46d80,cersei,0.3959,2
+606ec6f46d80,tyrion,0.387,3
+606ec6f46d80,game thrones,0.4773,4
+606ec6f46d80,thrones,0.4369,5
+606ec6f46d80,dragons,0.3391,6
+606ec6f46d80,jaime,0.3867,7
+606ec6f46d80,fantasy,0.3173,8
+606ec6f46d80,westeros,0.416,9
+606ec6f46d80,dance dragons,0.3699,10
+606ec6f46d80,reviews,0.3241,11
+606ec6f46d80,brienne,0.3793,12
+606ec6f46d80,arya,0.3723,13
+606ec6f46d80,new characters,0.3485,14
+606ec6f46d80,grrm,0.3899,15
+a5282a255ff3,movie,0.2751,1
+a5282a255ff3,dorothy,0.4548,2
+a5282a255ff3,recommend,0.2731,3
+a5282a255ff3,kindle,0.4431,4
+a5282a255ff3,enjoyed,0.2254,5
+a5282a255ff3,classic,0.1764,6
+a5282a255ff3,children,0.2452,7
+a5282a255ff3,better,0.15,8
+a5282a255ff3,different movie,0.3299,9
+a5282a255ff3,different,0.0932,10
+a5282a255ff3,scarecrow,0.3754,11
+a5282a255ff3,wicked,0.375,12
+a5282a255ff3,wicked witch,0.4518,13
+a5282a255ff3,adventure,0.4054,14
+a5282a255ff3,better movie,0.3993,15
+de33e994c1d8,hogwarts,0.427,1
+de33e994c1d8,wizard,0.3696,2
+de33e994c1d8,wizardry,0.4289,3
+de33e994c1d8,recommend,0.2561,4
+de33e994c1d8,children,0.2588,5
+de33e994c1d8,characters,0.2445,6
+de33e994c1d8,hogwarts school,0.4199,7
+de33e994c1d8,movie,0.2479,8
+de33e994c1d8,adventure,0.3416,9
+de33e994c1d8,magic,0.2723,10
+de33e994c1d8,best,0.1892,11
+de33e994c1d8,kids,0.2232,12
+de33e994c1d8,witchcraft wizardry,0.4155,13
+de33e994c1d8,wizards,0.336,14
+de33e994c1d8,fantasy,0.2923,15

@@ -23,10 +23,24 @@ way to know they're fictional. ENTITY_TYPES_KEPT below is the first-pass
 filter: PERSON/GPE/LOC/ORG/WORK_OF_ART survive because they're the labels
 that can plausibly hold a character, place, or series name; DATE,
 CARDINAL, ORDINAL and the like are dropped as noise for this report.
+
+Book self-reference is a second, separate filter
+---------------------------------------------------
+Even restricted to those five types, the most-mentioned "entity" for any
+book is reliably its own title and author -- "Harry Potter", "J.K.
+Rowling", "Harry" top the raw count for that book by construction, since
+nearly every review names the book it's reviewing. That is not a finding
+for a staff-pick report; it just repeats the label. `top_entities_by_title`
+optionally takes a `title_author_map` (see `utils.build_title_author_stopwords`)
+and drops any entity mention where every one of its words is the book's
+own title/author -- so "Harry Potter" and "J.K. Rowling" are dropped,
+while "Hogwarts", "Hagrid" and "Ron" (genuinely distinctive) survive.
 """
 
 import pandas as pd
 import spacy
+
+from utils import build_title_author_stopwords, term_is_excluded
 
 MODEL_NAME = "en_core_web_sm"
 
@@ -78,13 +92,22 @@ def extract_entities(reviews: pd.DataFrame, text_col: str = "review_text_clean")
     ])
 
 
-def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10) -> pd.DataFrame:
+def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10,
+                           title_author_map: dict | None = None) -> pd.DataFrame:
     """Most-mentioned entities per title, counted per review (not per raw mention).
 
     A character named twice in the same review counts once for that
     review -- this is "how many readers mentioned Hogwarts", not "how many
     times was Hogwarts typed", which is the number the staff-pick report
     actually wants.
+
+    `title_author_map` (title_id -> exclude word set, from
+    `utils.build_title_author_stopwords`) drops entities that are just
+    the book's own title/author -- e.g. "Harry Potter", "J.K. Rowling" --
+    before ranking, since those top every book's raw count by
+    construction and are not a finding. Pass None to skip this filter
+    (kept optional so existing callers/tests that don't have a reviews
+    frame handy still work unchanged).
     """
     per_review = entities.drop_duplicates(["title_id", "review_id", "entity_text", "entity_type"])
     counts = (
@@ -93,6 +116,14 @@ def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10) -> pd.DataFra
         .reset_index(name="mention_count")
         .sort_values(["title_id", "mention_count"], ascending=[True, False])
     )
+
+    if title_author_map:
+        keep = [
+            not term_is_excluded(row.entity_text, title_author_map.get(row.title_id, set()))
+            for row in counts.itertuples(index=False)
+        ]
+        counts = counts[keep]
+
     return counts.groupby("title_id").head(top_n).reset_index(drop=True)
 
 
@@ -119,7 +150,8 @@ if __name__ == "__main__":
     print(f"  found {len(entities_df):,} entity mentions "
           f"(kept types: {', '.join(sorted(ENTITY_TYPES_KEPT))})")
 
-    top_df = top_entities_by_title(entities_df)
+    title_author_map = build_title_author_stopwords(reviews_df)
+    top_df = top_entities_by_title(entities_df, title_author_map=title_author_map)
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
