@@ -51,6 +51,12 @@ REVIEW_BOILERPLATE_STOPWORDS = {
     # doesn't catch them) but carries no book-specific meaning -- found by
     # inspecting the real KeyBERT output after the trigram+MMR change.
     "just", "wait", "know", "did", "going", "way", "lot", "thing", "things",
+    # Common nouns spaCy's NER mistags as a named entity (capitalized
+    # mid-sentence, or simply a frequent thematic word) -- generic across
+    # any fantasy-genre book's reviews, not specific to one title. Found
+    # by inspecting real NER output ("Wizardry" surfaced as a 133-mention
+    # "entity" in one title's cast-and-places list; it names no one).
+    "wizardry",
 }
 
 

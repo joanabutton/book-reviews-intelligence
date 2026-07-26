@@ -62,7 +62,7 @@ this project's own data:
 article, groups case-insensitively (picking the most frequent exact
 casing as the display form), resolves type by majority vote across all
 of that entity's mentions, and drops fragments of 2 characters or fewer.
-Also assigns a coarse ENTITY_TYPE_GROUP ("People" / "Places" / "Other")
+Also assigns a coarse ENTITY_TYPE_GROUP ("People" / "Places" / "Works / institutions")
 for grouped display, since a flat list mixing Ron, Hogwarts and "A
 Storm of Swords" together is harder to scan than three short grouped
 lists.
@@ -100,8 +100,8 @@ ENTITY_TYPE_GROUP = {
     "PERSON": "People",
     "GPE": "Places",
     "LOC": "Places",
-    "ORG": "Other",
-    "WORK_OF_ART": "Other",
+    "ORG": "Works / institutions",
+    "WORK_OF_ART": "Works / institutions",
 }
 
 # Drop entity text this short after normalization -- almost always a bare
@@ -110,10 +110,62 @@ MIN_ENTITY_LENGTH = 3
 
 _LEADING_ARTICLE_RE = re.compile(r"^(the|a|an)\s+", re.IGNORECASE)
 
+# Stray leading/trailing punctuation spaCy sometimes folds into a span --
+# found in this project's own data across several titles: a leading quote
+# mark carried over from quoted dialogue/title mentions ('"The Hobbit'),
+# a trailing exclamation mark from an excited sentence ('Jaime Lannister!'),
+# a trailing dash ('Queen of Hearts -'). None of these are part of the
+# actual name.
+_EDGE_PUNCT_RE = re.compile(r'^[\'"“”‘’\-–—(),.!?:;]+'
+                            r'|[\'"“”‘’\-–—(),.!?:;]+$')
+# A trailing bare number spaCy occasionally swept into the span from
+# adjacent text ("Robert Jordan 5") -- not part of the name either.
+_TRAILING_NUMBER_RE = re.compile(r"\s+\d+$")
+
 
 def _normalize_entity_text(text: str) -> str:
-    """Strip a leading article spaCy inconsistently includes in the span."""
-    return _LEADING_ARTICLE_RE.sub("", str(text)).strip()
+    """
+    Strip stray edge punctuation, a trailing bare number, and a leading
+    article spaCy inconsistently includes in the span -- in that order,
+    so a leading-quoted title like '"The Hobbit' first loses the quote
+    ('The Hobbit'), then the article ('Hobbit'), consistent with how any
+    other title's leading article is already stripped.
+    """
+    text = str(text).strip()
+    text = _EDGE_PUNCT_RE.sub("", text).strip()
+    text = _TRAILING_NUMBER_RE.sub("", text).strip()
+    text = _LEADING_ARTICLE_RE.sub("", text).strip()
+    return text
+
+
+# Matches "X & Y", "X and Y", "X, Y" -- spaCy occasionally spans a whole
+# conjunction of two names as one entity (e.g. "Ron Weasley & Hermione
+# Granger", "Dursleys, Snape"). Such a span's word set is a strict
+# SUPERSET of each individual name's word set, which looks identical to a
+# genuine "fuller form" (like "Cowardly Lion" over "Lion") to a pure
+# word-subset check -- but it names two different entities, not one, and
+# must never be allowed to absorb either name's count into itself.
+_COMPOUND_RE = re.compile(r"\s&\s|\s+and\s+|,", re.IGNORECASE)
+
+
+def _looks_like_compound(text: str) -> bool:
+    return bool(_COMPOUND_RE.search(text))
+
+
+def _looks_malformed(text: str) -> bool:
+    """
+    Drop entity spans that are clearly a broken/truncated capture rather
+    than a real name -- found in this project's own data: an unmatched
+    parenthesis ("Frodo (Arrington", a fragment of a photo-credit caption
+    spaCy folded into the span) and a spaced dash mid-string ("Alan Lee -
+    each", the start of a sentence continuing past the actual name).
+    Genuine names don't contain either pattern.
+    """
+    if text.count("(") != text.count(")"):
+        return True
+    if re.search(r"\s[-–—]\s", text):
+        return True
+    return False
 
 _nlp = None  # lazy-loaded so importing this module doesn't force a model load
 
@@ -155,6 +207,63 @@ def extract_entities(reviews: pd.DataFrame, text_col: str = "review_text_clean")
     ])
 
 
+def _merge_partial_names(counts: pd.DataFrame) -> pd.DataFrame:
+    """
+    Fold a partial-name entity into its fuller form for the same title --
+    e.g. Wizard of Oz's "Lion" (14 mentions) and "Cowardly Lion" (19) are
+    the same character, split by how much of the name spaCy's span
+    happened to capture. "Normalise partial or alternate names."
+
+    Conservative on purpose, to avoid wrong merges: only merges within
+    the same type_group (reduces cross-category false positives), and
+    only on a WHOLE-WORD strict-subset match ("Lion" is a subset of the
+    word-set {"cowardly", "lion"}) -- a raw substring check alone would
+    wrongly fold "Ape" into "Cape" or "Ron" into "Aaron".
+
+    Runs against a word->row inverted index rather than comparing every
+    entity to every other one: a naive all-pairs loop is O(n^2) per title,
+    and this project's own data has titles with 2,500+ distinct raw
+    entity strings before the top-N cut is applied (the merge has to run
+    on the full long-tail, since a fragment can outrank its fuller form
+    before merging) -- confirmed to hang for minutes on real data before
+    this fix. Restricting comparisons to entities that share at least one
+    word bounds the work to the candidates that could plausibly be a
+    subset match, without changing which merges are found.
+    """
+    merged = []
+    for title_id, group in counts.groupby("title_id"):
+        group = group.sort_values("mention_count", ascending=False).reset_index(drop=True)
+        texts = group["entity_text"].tolist()
+        word_sets = [set(t.lower().split()) for t in texts]
+        type_groups = group["type_group"].tolist()
+        mention_counts = group["mention_count"].tolist()
+
+        word_index: dict[str, list[int]] = {}
+        for idx, words in enumerate(word_sets):
+            for w in words:
+                word_index.setdefault(w, []).append(idx)
+
+        absorbed = set()
+        for i in range(len(group)):
+            if i in absorbed or not word_sets[i] or _looks_like_compound(texts[i]):
+                continue
+            candidates = set()
+            for w in word_sets[i]:
+                candidates.update(word_index[w])
+            candidates.discard(i)
+            for j in candidates:
+                if j in absorbed or not word_sets[j]:
+                    continue
+                if type_groups[j] != type_groups[i]:
+                    continue
+                if word_sets[j] < word_sets[i]:  # strict subset -> j is a fragment of i
+                    mention_counts[i] += mention_counts[j]
+                    absorbed.add(j)
+        group["mention_count"] = mention_counts
+        merged.append(group[~group.index.isin(absorbed)])
+    return pd.concat(merged, ignore_index=True) if merged else counts
+
+
 def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10,
                            title_author_map: dict | None = None) -> pd.DataFrame:
     """Most-mentioned entities per title, counted per review (not per raw mention).
@@ -187,6 +296,11 @@ def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10,
     per_review = entities.copy()
     per_review["entity_text"] = per_review["entity_text"].map(_normalize_entity_text)
     per_review = per_review[per_review["entity_text"].str.len() > MIN_ENTITY_LENGTH]
+    # Drop spans that are clearly a broken/truncated capture (unmatched
+    # parenthesis, a spaced dash mid-string) rather than a real name --
+    # see _looks_malformed()'s docstring for the concrete cases found in
+    # this project's own data ("Frodo (Arrington", "Alan Lee - each").
+    per_review = per_review[~per_review["entity_text"].map(_looks_malformed)]
     per_review["_key"] = per_review["entity_text"].str.lower()
 
     # One row per (review, normalized entity) -- collapses same-review
@@ -209,7 +323,8 @@ def top_entities_by_title(entities: pd.DataFrame, top_n: int = 10,
         .drop(columns="_key")
         .rename(columns={"display_text": "entity_text"})
     )
-    counts["type_group"] = counts["entity_type"].map(ENTITY_TYPE_GROUP).fillna("Other")
+    counts["type_group"] = counts["entity_type"].map(ENTITY_TYPE_GROUP).fillna("Works / institutions")
+    counts = _merge_partial_names(counts)
     counts = counts.sort_values(["title_id", "mention_count"], ascending=[True, False])
 
     # Same generic review/retail-platform boilerplate excluded from TF-IDF

@@ -112,6 +112,13 @@ VERDICT_ORDER = [
     "Low stocking priority",
 ]
 
+# Promoted from calculate_stock_verdict()'s own local scope (identical
+# values, zero logic change) so any caller -- e.g. the dashboard's
+# plain-language factor labels -- can reuse the exact same numbers rather
+# than risking a second, silently-drifting copy of the same threshold.
+LOW_VOLUME = 200
+HIGH_DISAGREEMENT = 1.15
+
 
 def _net_sentiment(labels: pd.Series) -> int:
     """Net sentiment as a percentage: %positive - %negative, rounded to an int."""
@@ -290,9 +297,6 @@ def calculate_stock_verdict(rating_mean: float, review_count: int, overall_net_s
     sentences for the UI, not just a bare label -- a bookseller reading
     "Monitor reader response" should also see WHY without re-deriving it.
     """
-    LOW_VOLUME = 200
-    HIGH_DISAGREEMENT = 1.15
-
     thin_evidence = review_count < LOW_VOLUME
     divisive = rating_std >= HIGH_DISAGREEMENT
 
@@ -335,6 +339,62 @@ def calculate_stock_verdict(rating_mean: float, review_count: int, overall_net_s
         verdict = "Low stocking priority"
 
     return {"verdict": verdict, "reasons": reasons}
+
+
+def verdict_factor_rows(rating_mean: float, review_count: int, overall_net_sentiment: int,
+                         rating_std: float, negative_content_aspect_count: int) -> list[dict]:
+    """
+    Plain-language restatement of the same five numbers calculate_stock_verdict()
+    already uses, for a "why this verdict?" factor table -- e.g. "Rating
+    strength: Very strong" instead of making a bookseller re-read raw
+    thresholds. Mirrors calculate_stock_verdict()'s own thresholds exactly
+    (including the shared LOW_VOLUME/HIGH_DISAGREEMENT constants) so the
+    labels shown here can never disagree with the verdict actually chosen --
+    this is a display-only restatement, not a second decision path.
+    """
+    if rating_mean >= 4.4:
+        rating_label = "Very strong"
+    elif rating_mean >= 4.0:
+        rating_label = "Strong"
+    elif rating_mean >= 3.5:
+        rating_label = "Moderate"
+    else:
+        rating_label = "Weak"
+
+    if review_count < LOW_VOLUME:
+        evidence_label = "Low"
+    elif review_count < LOW_VOLUME * 5:
+        evidence_label = "Moderate"
+    else:
+        evidence_label = "High"
+
+    if overall_net_sentiment >= 50:
+        sentiment_label = "Strongly positive"
+    elif overall_net_sentiment >= 20:
+        sentiment_label = "Positive"
+    elif overall_net_sentiment >= 0:
+        sentiment_label = "Mixed"
+    else:
+        sentiment_label = "Negative"
+
+    disagreement_label = "High" if rating_std >= HIGH_DISAGREEMENT else (
+        "Moderate" if rating_std >= 0.9 else "Low"
+    )
+
+    if negative_content_aspect_count == 0:
+        reservations_label = "None"
+    elif negative_content_aspect_count == 1:
+        reservations_label = "One aspect"
+    else:
+        reservations_label = "Multiple aspects"
+
+    return [
+        {"factor": "Rating strength", "value": rating_label},
+        {"factor": "Review evidence", "value": evidence_label},
+        {"factor": "Overall sentiment", "value": sentiment_label},
+        {"factor": "Reader disagreement", "value": disagreement_label},
+        {"factor": "Recurring reservations", "value": reservations_label},
+    ]
 
 
 def build_fallback_brief(context: dict) -> str:

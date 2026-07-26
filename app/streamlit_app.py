@@ -3,13 +3,22 @@ streamlit_app.py
 ================
 Book Reviews Intelligence — the prototype dashboard (the brief's required
 deliverable), styled as an indie bookshop's reading room: parchment,
-serif type, warm inks. One page per book showing the whole pipeline's
-output for that title.
+serif type, warm inks. A compact per-book header (title, KPIs, stocking
+verdict, review-lens filter) stays visible above four navigable views
+(Overview / Reader language / Review voices / Model quality), so the
+business decision, the explanatory narrative and the technical evidence
+sit at three distinct visual levels instead of one long scroll.
 
 Design note: the palette here is chosen for a warm literary atmosphere
 rather than for maximal colourblind separation — a deliberate branding
 choice. Sentiment uses olive (approval) vs terracotta (reservation);
 everything else is sepia/walnut on parchment.
+
+Navigation is a plain Python if/elif branch driven by a single
+st.radio(horizontal=True), not st.tabs() -- Streamlit executes every
+st.tabs() body on every rerun regardless of which tab is visible, which
+would defeat the point of a "compact, navigable" page for anything this
+size. Only the selected view's branch runs.
 
 Reads only the processed CSVs in data/processed/ — it runs no models, so
 it starts instantly and works offline.
@@ -31,25 +40,26 @@ REPO = Path(__file__).resolve().parent.parent
 PROCESSED = REPO / "data" / "processed"
 sys.path.insert(0, str(REPO / "src"))
 
-# calculate_stock_verdict is a pure, deterministic function (no model, no
-# API) -- safe and cheap to call on every rerun. build_book_context /
-# build_fallback_brief are only used in the fallback path (a title with no
-# pre-generated row in staff_pick_reports.csv), reusing the exact same
-# logic llm_report.py's own batch generation uses, rather than duplicating it.
+# calculate_stock_verdict / verdict_factor_rows are pure, deterministic
+# functions (no model, no API) -- safe and cheap to call on every rerun.
+# build_book_context / build_fallback_brief are only used in the fallback
+# path (a title with no pre-generated row in staff_pick_reports.csv),
+# reusing the exact same logic llm_report.py's own batch generation uses,
+# rather than duplicating it.
 from llm_report import (
     CONTENT_ASPECTS,
     MIN_ASPECT_SUPPORT,
-    VERDICT_ORDER,
     build_book_context,
     build_fallback_brief,
     calculate_stock_verdict,
+    verdict_factor_rows,
 )
 from utils import REVIEW_BOILERPLATE_STOPWORDS, build_title_author_stopwords, term_is_excluded
 
-# Verdicts that map to the existing "good" (olive/approval) stamp colour;
-# everything else uses the existing default (terracotta/reservation) stamp
-# -- reusing the two colours already in the visual design rather than
-# inventing a third for the two new middle verdicts.
+# Verdicts that map to the existing "good" (olive/approval) card colour;
+# everything else uses the existing default (terracotta/reservation)
+# colour -- reusing the two colours already in the visual design rather
+# than inventing a third for the two new middle verdicts.
 POSITIVE_VERDICTS = {"Feature prominently", "Stock confidently"}
 
 # --- Palette: warm, literary, architectural -------------------------------
@@ -79,6 +89,8 @@ ASPECT_LABEL = {
     "writing_style": "Writing style", "pacing": "Pacing",
 }
 LABELS = ["negative", "neutral", "positive"]
+
+NAV_VIEWS = ["Overview", "Reader language", "Review voices", "Model quality"]
 
 # A warm serif TTF for the word clouds (server-side render). Probe a few
 # common ones; fall back to WordCloud's default if none are present (e.g. on
@@ -298,14 +310,14 @@ def filtered_entities(entities_raw: pd.DataFrame, review_ids: frozenset, title_i
 
 
 @st.cache_data
-def wordcloud_png(freqs: dict, width: int = 640, height: int = 320, seed: int = 7):
+def wordcloud_png(freqs: dict, width: int = 640, height: int = 260, seed: int = 7):
     def brown(word, font_size, position, orientation, random_state=None, **kw):
         return BROWNS[(hash(word) + font_size) % len(BROWNS)]
 
     wc = WordCloud(
         width=width, height=height, background_color=PARCHMENT, font_path=FONT_PATH,
-        color_func=brown, prefer_horizontal=0.92, relative_scaling=0.5, margin=6,
-        random_state=seed, max_words=60,
+        color_func=brown, prefer_horizontal=0.92, relative_scaling=0.4, margin=6,
+        random_state=seed, max_words=len(freqs) or 1,
     )
     return wc.generate_from_frequencies(freqs).to_array()
 
@@ -323,14 +335,17 @@ def sentiment_chart(df: pd.DataFrame):
     for the same book. Matching the floor means a book can show fewer
     than six bars; that is the correct, honest behaviour, not a bug --
     see the caption below the chart.
+
+    Each bar ends with its own signed value (e.g. "+52") so the number
+    doesn't require hovering a tooltip to read.
     """
     df = df[df.mentions >= MIN_ASPECT_SUPPORT].copy()
     df["mood"] = df["net"].apply(lambda v: "approval" if v >= 0 else "reservation")
-    base = alt.Chart(df).encode(
-        y=alt.Y("aspect:N", sort=[ASPECT_LABEL[a] for a in ASPECT_ORDER], title=None,
-                axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=14)),
-    )
-    bars = base.mark_bar(height=11, cornerRadius=2).encode(
+    df["label"] = df["net"].map("{:+d}".format)
+    y_enc = alt.Y("aspect:N", sort=[ASPECT_LABEL[a] for a in ASPECT_ORDER], title=None,
+                  axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=15))
+    base = alt.Chart(df).encode(y=y_enc)
+    bars = base.mark_bar(size=24, cornerRadius=3).encode(
         x=alt.X("net:Q", title="reservation  ·  approval", scale=alt.Scale(domain=[-100, 100]),
                 axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif",
                               labelColor=MUTED, titleColor=MUTED, grid=False)),
@@ -338,8 +353,44 @@ def sentiment_chart(df: pd.DataFrame):
         tooltip=[alt.Tooltip("aspect:N", title="Aspect"), alt.Tooltip("net:Q", title="Net sentiment"),
                  alt.Tooltip("mentions:Q", title="Mentions", format=",")],
     )
+    # Split into two static-alignment layers (rather than one conditional
+    # layer) -- align/dx are mark properties in this Altair version, which
+    # only accept a plain constant, not a per-datum condition/field.
+    pos, neg = df[df.net >= 0], df[df.net < 0]
+    label_pos = alt.Chart(pos).mark_text(
+        font="Georgia, serif", fontSize=13, color=INK, align="left", dx=8,
+    ).encode(y=y_enc, x="net:Q", text="label:N")
+    label_neg = alt.Chart(neg).mark_text(
+        font="Georgia, serif", fontSize=13, color=INK, align="right", dx=-8,
+    ).encode(y=y_enc, x="net:Q", text="label:N")
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=RULE, strokeWidth=1.5).encode(x="x:Q")
-    return (zero + bars).properties(height=42 * len(df), background=PARCHMENT).configure_view(strokeWidth=0)
+    return (zero + bars + label_pos + label_neg).properties(
+        height=58 * len(df), background=PARCHMENT
+    ).configure_view(strokeWidth=0)
+
+
+def keybert_rank_chart(df: pd.DataFrame):
+    """
+    Ranked horizontal bar chart of the top KeyBERT phrases -- the
+    analytical counterpart to the decorative word cloud shown above it in
+    the Reader language view, so a reader can tell "pretty illustration"
+    apart from "ranked evidence" at a glance rather than the two looking
+    like the same kind of chart.
+    """
+    df = df.sort_values("rank").head(8).copy()
+    df["label"] = df["score"].map("{:.2f}".format)
+    order = df.sort_values("rank", ascending=False)["term"].tolist()
+    bars = alt.Chart(df).mark_bar(color=LEATHER, cornerRadius=2).encode(
+        y=alt.Y("term:N", sort=order, title=None,
+                scale=alt.Scale(paddingInner=0.35, paddingOuter=0.2),
+                axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=13,
+                              labelOverlap=False, labelLimit=260)),
+        x=alt.X("score:Q", title="Relevance",
+                axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
+        tooltip=[alt.Tooltip("term:N", title="Phrase"), alt.Tooltip("score:Q", title="Relevance", format=".3f")],
+    )
+    text = bars.mark_text(align="left", dx=5, font="Georgia, serif", fontSize=11, color=MUTED).encode(text="label:N")
+    return (bars + text).properties(height=max(170, 34 * len(df)), background=PARCHMENT).configure_view(strokeWidth=0)
 
 
 def rating_chart(ratings: pd.Series):
@@ -389,7 +440,7 @@ def rating_chart(ratings: pd.Series):
     return (bars + labels).properties(height=210, width=320, background=PARCHMENT).configure_view(strokeWidth=0)
 
 
-TYPE_GROUP_COLOR = {"People": BROWNS[0], "Places": BROWNS[2], "Other": BROWNS[4]}
+TYPE_GROUP_COLOR = {"People": BROWNS[0], "Places": BROWNS[2], "Works / institutions": BROWNS[4]}
 
 
 def entity_bar_chart(entities: pd.DataFrame):
@@ -397,8 +448,7 @@ def entity_bar_chart(entities: pd.DataFrame):
     Grouped ranked bar chart of named entities -- replaces the NER word
     cloud with something character names read more precisely as (exact
     spelling matters for a name; a cloud's size-by-frequency layout
-    doesn't), grouped by type (People / Places / Other) per the request
-    to organise entities by useful type rather than one flat list.
+    doesn't), grouped by type (People / Places / Works & institutions).
 
     Two Vega-Lite defaults fought against this chart and had to be
     turned off explicitly:
@@ -415,19 +465,19 @@ def entity_bar_chart(entities: pd.DataFrame):
       "Hogwarts School of Witchcraft" being truncated to "…" instead.
     """
     df = entities.copy()
-    df["order"] = df["type_group"].map({"People": 0, "Places": 1, "Other": 2}).fillna(3)
+    df["order"] = df["type_group"].map({"People": 0, "Places": 1, "Works / institutions": 2}).fillna(3)
     df = df.sort_values(["order", "mention_count"], ascending=[True, False])
     label_order = df["entity_text"].tolist()
 
-    row_height = 32  # generous per-entity band height so no label ever needs hiding
+    row_height = 34  # generous per-entity band height so no label ever needs hiding
     return (
         alt.Chart(df)
         .mark_bar(cornerRadius=2)
         .encode(
             y=alt.Y("entity_text:N", sort=label_order, title=None,
-                    scale=alt.Scale(paddingInner=0.4, paddingOuter=0.2),
+                    scale=alt.Scale(paddingInner=0.45, paddingOuter=0.2),
                     axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=13,
-                                  labelOverlap=False, labelLimit=240)),
+                                  labelOverlap=False, labelLimit=260)),
             x=alt.X("mention_count:Q", title="Mentions",
                     axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
             color=alt.Color("type_group:N", scale=alt.Scale(domain=list(TYPE_GROUP_COLOR), range=list(TYPE_GROUP_COLOR.values())),
@@ -435,7 +485,7 @@ def entity_bar_chart(entities: pd.DataFrame):
             tooltip=[alt.Tooltip("entity_text:N", title="Entity"), alt.Tooltip("type_group:N", title="Type"),
                      alt.Tooltip("mention_count:Q", title="Mentions", format=",")],
         )
-        .properties(height=max(220, row_height * len(df)), background=PARCHMENT)
+        .properties(height=max(240, row_height * len(df)), background=PARCHMENT)
         .configure_view(strokeWidth=0)
     )
 
@@ -443,7 +493,7 @@ def entity_bar_chart(entities: pd.DataFrame):
 def confusion_chart(matrix: pd.DataFrame):
     heat = alt.Chart(matrix).mark_rect().encode(
         x=alt.X("sentiment_label:N", title="Predicted", sort=LABELS, axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
-        y=alt.Y("gold:N", title="Actual (stars)", sort=LABELS, axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
+        y=alt.Y("gold:N", title="Rating-derived label", sort=LABELS, axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=BODY, titleColor=MUTED)),
         color=alt.Color("n:Q", scale=alt.Scale(range=[CARD, LEATHER, INK]), legend=None),
         tooltip=["gold:N", "sentiment_label:N", alt.Tooltip("n:Q", format=",")],
     )
@@ -451,7 +501,7 @@ def confusion_chart(matrix: pd.DataFrame):
         text=alt.Text("n:Q", format=","),
         color=alt.condition("datum.n > 2500", alt.value(CARD), alt.value(INK)),
     )
-    return (heat + text).properties(height=210, background=PARCHMENT).configure_view(strokeWidth=0)
+    return (heat + text).properties(height=230, background=PARCHMENT).configure_view(strokeWidth=0)
 
 
 # --- Styling --------------------------------------------------------------
@@ -462,38 +512,73 @@ def inject_css():
       .stApp {{ background: {PARCHMENT}; }}
       html, body, [class*="css"], .stMarkdown, p, li, label {{
         font-family: 'EB Garamond', Georgia, serif !important; color: {BODY};
-        font-size: 1.06rem; line-height: 1.6;
+        font-size: 1.02rem; line-height: 1.55;
       }}
       h1, h2, h3, h4 {{ font-family: 'Playfair Display', Georgia, serif !important; color: {INK} !important; font-weight: 700; }}
-      h1 {{ font-size: 2.6rem !important; letter-spacing: .5px; }}
+      h1 {{ font-size: 1.9rem !important; letter-spacing: .3px; }}
       [data-testid="stSidebar"] {{ background: #e8dcc2; border-right: 1px solid {RULE}; }}
       [data-testid="stSidebar"] * {{ color: {BODY}; }}
-      .masthead {{ text-align:center; border-top:3px double {LEATHER}; border-bottom:3px double {LEATHER};
-        padding:.6rem 0 1rem; margin-bottom:1.4rem; }}
-      .masthead .sub {{ font-family:'EB Garamond',serif; font-style:italic; color:{MUTED}; font-size:1.15rem; }}
-      .chapter {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:1.5rem; margin:1.6rem 0 .3rem;
-        border-bottom:1px solid {RULE}; padding-bottom:.25rem; }}
+
+      /* Masthead -- shown once, kept small so it doesn't eat the viewport */
+      .masthead {{ text-align:center; border-top:2px double {LEATHER}; border-bottom:2px double {LEATHER};
+        padding:.4rem 0 .55rem; margin-bottom:.8rem; }}
+      .masthead .sub {{ font-family:'EB Garamond',serif; font-style:italic; color:{MUTED}; font-size:.92rem; }}
+
+      /* Per-book compact header */
+      .book-title {{ font-family:'Playfair Display',serif; color:{INK}; font-size:1.55rem;
+        font-weight:700; margin:.1rem 0 .5rem; }}
+
+      /* Roman-numeral editorial section header, reused inside every view */
+      .chapter {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:1.28rem; margin:1.1rem 0 .3rem;
+        border-bottom:1px solid {RULE}; padding-bottom:.2rem; }}
       .chapter .n {{ color:{GILT}; font-style:italic; margin-right:.5rem; }}
-      .brief {{ background:{CARD}; border:1px solid {RULE}; border-left:5px solid {LEATHER};
-        padding:1.3rem 1.6rem; border-radius:3px; box-shadow:2px 3px 8px rgba(90,60,30,.08); }}
-      .brief p {{ font-size:1.08rem !important; font-weight:400 !important; line-height:1.62;
-        margin:0 0 .75rem; }}
-      .brief p:last-child {{ margin-bottom:0; }}
-      .stamp {{ display:inline-block; margin-top:1rem; padding:.35rem 1.1rem; border:2.5px solid {RESERVE};
-        color:{RESERVE}; font-family:'Playfair Display',serif; font-weight:700; letter-spacing:1.5px;
-        text-transform:uppercase; font-size:.9rem; transform:rotate(-3deg); border-radius:4px; opacity:.85; }}
-      .stamp.good {{ border-color:{APPROVAL}; color:{APPROVAL}; }}
-      .verdict-scale {{ margin-top:.6rem; font-size:.82rem; color:{MUTED}; letter-spacing:.2px; }}
-      .verdict-scale .sep {{ color:{RULE}; margin:0 .3rem; }}
-      .verdict-scale .tier.selected {{ color:{INK}; font-weight:700; border-bottom:2px solid {LEATHER}; padding-bottom:1px; }}
+
+      /* Editorial card -- the brief, TF-IDF/KeyBERT comparison cards */
+      .editorial-card {{ background:{CARD}; border:1px solid {RULE}; border-left:4px solid {LEATHER};
+        padding:.9rem 1.2rem; border-radius:3px; box-shadow:2px 3px 8px rgba(90,60,30,.07); margin-bottom:.6rem; }}
+      .editorial-card .label {{ font-family:'Playfair Display',serif; color:{LEATHER}; font-size:.82rem;
+        text-transform:uppercase; letter-spacing:.6px; font-weight:700; font-style:normal; margin:0 0 .3rem; }}
+      .editorial-card p {{ font-size:.98rem !important; font-weight:400 !important; line-height:1.5;
+        margin:0 0 .55rem; max-width:70ch; }}
+      .editorial-card p:last-child {{ margin-bottom:0; }}
+      .brief-section {{ margin-bottom:.8rem; }}
+      .brief-section:last-child {{ margin-bottom:0; }}
+
+      /* Compact stocking-verdict card, replaces the old stamp + full ladder */
+      .verdict-card {{ background:{CARD}; border:1px solid {RULE}; border-left:5px solid {RESERVE};
+        padding:.65rem 1.05rem; border-radius:4px; margin:.4rem 0 .7rem; }}
+      .verdict-card.good {{ border-left-color:{APPROVAL}; }}
+      .verdict-card .vlabel {{ text-transform:uppercase; letter-spacing:1px; font-size:.7rem; color:{MUTED}; }}
+      .verdict-card .vtext {{ font-family:'Playfair Display',serif; font-size:1.2rem; font-weight:700;
+        margin:.1rem 0 .2rem; color:{RESERVE}; }}
+      .verdict-card.good .vtext {{ color:{APPROVAL}; }}
+      .verdict-card .vevidence {{ font-size:.85rem; color:{BODY}; }}
+
+      /* Plain-language "why this verdict" factor table */
+      .factor-table {{ width:100%; border-collapse:collapse; font-size:.92rem; margin-top:.3rem; }}
+      .factor-table td {{ padding:.28rem .5rem; border-bottom:1px solid {RULE}; }}
+      .factor-table td:first-child {{ color:{MUTED}; }}
+      .factor-table td:last-child {{ text-align:right; font-weight:600; color:{INK}; }}
+
+      /* Upright, muted, compact captions -- methodology/filter notes,
+         used instead of long italic explanatory paragraphs throughout */
+      .compact-caption {{ font-size:.86rem; color:{MUTED}; margin:.15rem 0 .6rem; font-style:normal; }}
+      .compact-caption b {{ color:{LEATHER}; }}
+
       [data-testid="stMetricValue"] {{ font-family:'Playfair Display',serif; color:{INK}; }}
       [data-testid="stMetricLabel"] {{ color:{MUTED}; }}
-      blockquote, .voice {{ font-style:italic; color:{BODY}; border-left:2px solid {GILT};
-        padding-left:1rem; margin:.4rem 0; }}
-      .filter-banner {{ background:{CARD}; border:1px dashed {RULE}; border-radius:4px;
-        padding:.7rem 1.1rem; margin:1.2rem 0; font-size:.95rem; color:{BODY}; }}
-      .filter-banner b {{ color:{LEATHER}; }}
-      .empty-state {{ color:{MUTED}; font-style:italic; padding:.6rem 0; }}
+
+      /* Quotations -- italic is reserved for these (and short subtitles) */
+      blockquote, .voice {{ font-style:italic; color:{BODY}; font-size:.98rem; line-height:1.42;
+        border-left:2px solid {GILT}; padding-left:.9rem; margin:.35rem 0; }}
+
+      .empty-state {{ color:{MUTED}; font-style:italic; padding:.5rem 0; }}
+
+      /* Nav + sub-tabs */
+      div[data-testid="stRadio"] label {{ font-family:'EB Garamond', serif !important; }}
+      .stTabs [data-baseweb="tab-list"] button p {{ font-family:'EB Garamond', serif !important; font-size:1rem; }}
+      .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] {{ border-bottom:3px solid {LEATHER} !important; }}
+      .stTabs [data-baseweb="tab-list"] button[aria-selected="true"] p {{ color:{INK} !important; font-weight:700 !important; }}
     </style>
     """, unsafe_allow_html=True)
 
@@ -502,19 +587,295 @@ def chapter(n: str, title: str):
     st.markdown(f"<div class='chapter'><span class='n'>{n}</span>{title}</div>", unsafe_allow_html=True)
 
 
-def verdict_scale_html(selected: str) -> str:
+def render_verdict_card(verdict_result: dict, factor_rows: list[dict]) -> str:
     """
-    All five possible verdicts in canonical order, with the one chosen
-    for this book bolded and underlined -- so a reader sees where this
-    title sits on the full scale, not just an isolated label with no
-    sense of the other four options it wasn't given.
+    Compact replacement for the old stamp + full five-tier ladder: just
+    the chosen verdict and one plain-language evidence line (e.g.
+    "Strong rating · high evidence · low disagreement"), built from the
+    same verdict_factor_rows() the "Why this verdict?" expander uses, so
+    the two can never disagree with each other.
     """
+    good = "good" if verdict_result["verdict"] in POSITIVE_VERDICTS else ""
+    by_factor = {r["factor"]: r["value"] for r in factor_rows}
+    evidence_line = (
+        f"{by_factor['Rating strength']} rating · {by_factor['Review evidence'].lower()} evidence · "
+        f"{by_factor['Reader disagreement'].lower()} disagreement"
+    )
+    return (
+        f"<div class='verdict-card {good}'>"
+        f"<div class='vlabel'>Stocking verdict</div>"
+        f"<div class='vtext'>{verdict_result['verdict']}</div>"
+        f"<div class='vevidence'>{evidence_line}</div>"
+        f"</div>"
+    )
+
+
+def render_factor_table(factor_rows: list[dict], neg_count: int) -> str:
+    """Recurring reservations is only shown when it actually applies (neg_count > 0)."""
+    rows = [r for r in factor_rows if r["factor"] != "Recurring reservations" or neg_count > 0]
+    body = "".join(f"<tr><td>{r['factor']}</td><td>{r['value']}</td></tr>" for r in rows)
+    return f"<table class='factor-table'>{body}</table>"
+
+
+SECTION_HEADERS = ["Why it may sell", "What may hold it back", "Who to hand-sell it to"]
+
+
+def parse_brief_sections(body: str) -> list[tuple[str, str]]:
+    """
+    Split the LLM/fallback brief into its three requested labelled parts
+    (see _prompt()/build_fallback_brief() in llm_report.py, which both
+    produce exactly these three headers) for the stacked-subsection card
+    layout. Falls back to one unlabelled section if the headers are
+    missing (should not happen given the prompt/fallback contract, but
+    keeps the brief renderable rather than crashing on a format the LLM
+    didn't follow exactly).
+    """
+    clean = re.sub(r"[*#`]+", "", body)
+    pattern = "|".join(re.escape(h) for h in SECTION_HEADERS)
+    parts = [p.strip() for p in re.split(f"({pattern})\\s*:?", clean) if p.strip()]
+    sections, i = [], 0
+    while i < len(parts):
+        if parts[i] in SECTION_HEADERS:
+            text = parts[i + 1] if i + 1 < len(parts) else ""
+            sections.append((parts[i], text))
+            i += 2
+        else:
+            i += 1
+    return sections or [("", clean.strip())]
+
+
+def render_brief_card(body: str):
+    sections = parse_brief_sections(body)
     parts = []
-    for tier in VERDICT_ORDER:
-        cls = "tier selected" if tier == selected else "tier"
-        parts.append(f"<span class='{cls}'>{tier}</span>")
-    separator = "<span class='sep'>&rsaquo;</span>"
-    return f"<div class='verdict-scale'>{separator.join(parts)}</div>"
+    for label, text in sections:
+        paras = "".join(f"<p>{p.strip()}</p>" for p in text.split("\n") if p.strip()) or f"<p>{text.strip()}</p>"
+        label_html = f"<div class='label'>{label}</div>" if label else ""
+        parts.append(f"<div class='brief-section'>{label_html}{paras}</div>")
+    st.markdown(f"<div class='editorial-card'>{''.join(parts)}</div>", unsafe_allow_html=True)
+
+
+# --- Views ------------------------------------------------------------------
+def render_overview(data: dict, title_id: str, bucket: str, subset_review_ids: frozenset,
+                     verdict_result: dict, factor_rows: list[dict], neg_count: int):
+    chapter("I", "The bookseller's brief")
+    st.markdown(
+        f"<div class='compact-caption'>Written by ChatGPT (GPT-4o-mini) from the reader-review analysis "
+        "below &mdash; not a human review, and every point drawn from the numbers on this page.</div>",
+        unsafe_allow_html=True,
+    )
+    left, right = st.columns([3, 2], gap="large")
+    with left:
+        if data["reports"] is not None and (data["reports"].title_id == title_id).any():
+            body = data["reports"].loc[data["reports"].title_id == title_id, "report"].iloc[0]
+        else:
+            # Deterministic fallback -- no pre-generated row for this title (a
+            # new title added since llm_report.py last ran, or the API was
+            # unavailable at generation time). Reuses the exact same
+            # context-building logic as the offline generator.
+            context = build_book_context(
+                title_id, data["sentiment"], data["keybert"], data["entities"],
+                data["stats"], data["book_meta"],
+            )
+            body = build_fallback_brief(context)
+        render_brief_card(body)
+    with right:
+        st.markdown(f"<div class='compact-caption'>Where approval meets reservation</div>", unsafe_allow_html=True)
+        aspects_here = (
+            aspect_table(data["sentiment"], title_id) if bucket == "All reviews"
+            else filtered_aspect_table(data["sentiment"], subset_review_ids, title_id)
+        )
+        if aspects_here["mentions"].ge(MIN_ASPECT_SUPPORT).any():
+            st.altair_chart(sentiment_chart(aspects_here), width='stretch')
+        else:
+            st.markdown(
+                "<div class='empty-state'>Not enough tagged sentences in this filter to show "
+                "reliable aspect sentiment.</div>", unsafe_allow_html=True,
+            )
+        st.markdown(
+            f"<div class='compact-caption'>Net sentiment ranges from &minus;100 to +100. Only aspects with "
+            f"at least {MIN_ASPECT_SUPPORT} tagged sentences are shown."
+            + (f" Reflects the <b>{bucket}</b> filter." if bucket != "All reviews" else "")
+            + "</div>",
+            unsafe_allow_html=True,
+        )
+        with st.expander("How aspect sentiment is calculated"):
+            st.caption(
+                "Each bar is net sentiment for that aspect: the % of tagged sentences read as positive "
+                "('approval') minus the % read as negative ('reservation'), with zero at the vertical "
+                f"line. Aspects need at least {MIN_ASPECT_SUPPORT} tagged sentences to appear here -- the "
+                "same evidence floor the brief on the left uses -- so a title can show fewer than four "
+                "bars, and this chart never disagrees with what the brief says about which aspects are "
+                "reliable."
+            )
+
+    with st.expander("Why this verdict?"):
+        st.caption(
+            "A decision heuristic for a shop with limited shelf space, not an objective judgement of "
+            "literary merit -- the same fixed rule applied to every title, not tuned per book."
+        )
+        st.markdown(render_factor_table(factor_rows, neg_count), unsafe_allow_html=True)
+
+
+def render_reader_language(data: dict, title_id: str, bucket: str, subset_review_ids: frozenset,
+                           title_author_map: dict):
+    chapter("I", "Reader language fingerprint")
+    kb = (
+        data["keybert"][data["keybert"].title_id == title_id] if bucket == "All reviews"
+        else filtered_keybert_terms(data["keywords_per_review"], subset_review_ids, title_id, title_author_map)
+    )
+    cloud_terms = kb.sort_values("rank").head(12) if len(kb) else kb
+    if len(cloud_terms):
+        # Rank-based weights, not raw KeyBERT scores -- a purely decorative
+        # cloud where one outlier score dominates the whole layout defeats
+        # the "restrained" brief; a smooth rank gradient keeps every term
+        # legibly sized instead.
+        n = len(cloud_terms)
+        weights = {row.term: (n - i) for i, row in enumerate(cloud_terms.itertuples())}
+        st.image(wordcloud_png(weights), width='stretch')
+    else:
+        st.markdown("<div class='empty-state'>No themes surfaced in this filter.</div>", unsafe_allow_html=True)
+    st.markdown(
+        "<div class='compact-caption'>A decorative view of the themes most semantically connected to "
+        "this book's reviews.</div>", unsafe_allow_html=True,
+    )
+
+    chapter("II", "Ranked KeyBERT phrases")
+    if bucket != "All reviews":
+        st.markdown(f"<div class='compact-caption'>Reflects the <b>{bucket}</b> filter above.</div>", unsafe_allow_html=True)
+    ranked = kb.sort_values("rank").head(8) if len(kb) else kb
+    if len(ranked):
+        st.altair_chart(keybert_rank_chart(ranked), width='stretch')
+    else:
+        st.markdown("<div class='empty-state'>No ranked phrases in this filter.</div>", unsafe_allow_html=True)
+
+    chapter("III", "TF-IDF vs KeyBERT")
+    st.markdown(
+        "<div class='compact-caption'>TF-IDF shows which words stand out. KeyBERT shows what readers "
+        "are saying about them.</div>", unsafe_allow_html=True,
+    )
+    if bucket == "All reviews":
+        tfidf_terms = data["tfidf"][data["tfidf"].title_id == title_id].sort_values("rank").head(6)["term"].tolist()
+    else:
+        tfidf_terms = filtered_tfidf_terms(
+            data["reviews"], subset_review_ids, title_id, title_author_map
+        ).sort_values("rank").head(6)["term"].tolist()
+    keybert_terms = kb.sort_values("rank").head(6)["term"].tolist() if len(kb) else []
+
+    t1, t2 = st.columns(2, gap="large")
+    with t1:
+        items = "".join(f"<p>{w}</p>" for w in tfidf_terms) or "<p class='empty-state'>No distinctive terms in this filter.</p>"
+        st.markdown(f"<div class='editorial-card'><div class='label'>TF-IDF / Distinctive individual vocabulary</div>{items}</div>", unsafe_allow_html=True)
+    with t2:
+        items = "".join(f"<p>{w}</p>" for w in keybert_terms) or "<p class='empty-state'>No themes surfaced in this filter.</p>"
+        st.markdown(f"<div class='editorial-card'><div class='label'>KeyBERT / Meaningful phrases</div>{items}</div>", unsafe_allow_html=True)
+
+    chapter("IV", "People and places readers mention")
+    ent = (
+        data["entities"][data["entities"].title_id == title_id] if bucket == "All reviews"
+        else filtered_entities(data["entities_raw"], subset_review_ids, title_id, title_author_map)
+    )
+    if len(ent):
+        st.altair_chart(entity_bar_chart(ent), width='stretch')
+    else:
+        st.markdown("<div class='empty-state'>No named entities surfaced in this filter.</div>", unsafe_allow_html=True)
+    st.markdown(
+        "<div class='compact-caption'>Mention count shows how often readers name something, not whether "
+        "they liked it.</div>", unsafe_allow_html=True,
+    )
+
+
+def render_review_voices(data: dict, title_id: str, bucket: str, subset_review_ids: frozenset,
+                         book_reviews: pd.DataFrame, row: pd.Series):
+    chapter("I", "Voices from the reviews, by aspect")
+    if bucket != "All reviews":
+        st.markdown(f"<div class='compact-caption'>Reflects the <b>{bucket}</b> filter above.</div>", unsafe_allow_html=True)
+    book_sentences = data["sentence_aspects"][
+        (data["sentence_aspects"].title_id == title_id) & (data["sentence_aspects"].review_id.isin(subset_review_ids))
+    ]
+    tabs = st.tabs([ASPECT_LABEL[a] for a in CONTENT_ASPECTS])
+    for aspect, tab in zip(CONTENT_ASPECTS, tabs):
+        with tab:
+            quotes = book_sentences.loc[book_sentences.aspect == aspect, "sentence_text"].dropna()
+            quotes = quotes[quotes.str.len() > 15].drop_duplicates()
+            if quotes.empty:
+                st.markdown(
+                    "<div class='empty-state'>No quotations tagged for this aspect in the current filter.</div>",
+                    unsafe_allow_html=True,
+                )
+                continue
+            state_key = f"voices_more::{title_id}::{bucket}::{aspect}"
+            show_more = st.session_state.get(state_key, False)
+            sampled = quotes.sample(min(5, len(quotes)), random_state=7).tolist()
+            visible = sampled if show_more else sampled[:2]
+            for txt in visible:
+                snippet = txt.strip()[:220].rsplit(" ", 1)[0]
+                st.markdown(f"<div class='voice'>&ldquo;{snippet}&hellip;&rdquo;</div>", unsafe_allow_html=True)
+            remaining = len(sampled) - len(visible)
+            if not show_more and remaining > 0:
+                if st.button(f"Show {remaining} more", key=state_key + "::btn"):
+                    st.session_state[state_key] = True
+                    st.rerun()
+
+    chapter("II", "How the stars fell")
+    st.altair_chart(rating_chart(book_reviews["rating"]), width='stretch')
+    five_star_share = (book_reviews["rating"] == 5).mean()
+    st.markdown(
+        f"<div class='compact-caption'><b>{five_star_share:.0%} five-star reviews</b> "
+        f"({int(row.review_count):,} total). Whole-book rating distribution -- it remains fixed when "
+        "the review lens changes.</div>",
+        unsafe_allow_html=True,
+    )
+
+
+def render_model_quality(data: dict):
+    from sklearn.metrics import classification_report, f1_score
+
+    from evaluation import rating_to_label
+
+    chapter("I", "Headline performance")
+    gold = data["reviews"][["review_id", "rating"]].copy()
+    gold["gold"] = gold["rating"].map(rating_to_label)
+    pred = data["sentiment"][data["sentiment"].aspect == "overall"][["review_id", "sentiment_label"]]
+    merged = gold.merge(pred, on="review_id", how="inner")
+
+    maj = merged["gold"].mode()[0]
+    base_f1 = f1_score(merged["gold"], [maj] * len(merged), labels=LABELS, average="macro", zero_division=0)
+    model_f1 = f1_score(merged["gold"], merged["sentiment_label"], labels=LABELS, average="macro", zero_division=0)
+    acc = (merged["gold"] == merged["sentiment_label"]).mean()
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Accuracy", f"{acc:.1%}")
+    m2.metric("Macro-F1", f"{model_f1:.3f}", f"{model_f1 - base_f1:+.3f} vs baseline")
+    m3.metric("Baseline macro-F1", f"{base_f1:.3f}")
+    st.markdown(
+        "<div class='compact-caption'>The dataset is strongly positive, so accuracy alone overstates "
+        "performance; macro-F1 gives each class equal importance.</div>", unsafe_allow_html=True,
+    )
+    with st.expander("Why macro-F1 matters"):
+        st.caption(
+            "Rating-derived sentiment labels (4-5★ = positive, 3★ = neutral, 1-2★ = negative), not "
+            f"human-annotated ground truth, are used as the reference across {len(merged):,} reviews. "
+            "This shelf leans roughly 82% positive, so guessing 'positive' every time scores well on "
+            "accuracy while learning nothing -- macro-F1 averages each class's F1 equally, so it can't "
+            "be gamed by favouring the majority class the way accuracy can."
+        )
+
+    chapter("II", "What the model gets wrong")
+    matrix = merged.groupby(["gold", "sentiment_label"]).size().reset_index(name="n")
+    st.altair_chart(confusion_chart(matrix), width='stretch')
+    off_diag = matrix[matrix["gold"] != matrix["sentiment_label"]]
+    if len(off_diag):
+        worst = off_diag.loc[off_diag["n"].idxmax()]
+        st.markdown(
+            f"<div class='compact-caption'>Most common confusion: reviews with a "
+            f"<b>{worst.gold}</b> rating-derived label predicted as <b>{worst.sentiment_label}</b> "
+            f"({int(worst.n):,} reviews).</div>", unsafe_allow_html=True,
+        )
+    report = classification_report(
+        merged["gold"], merged["sentiment_label"], labels=LABELS, output_dict=True, zero_division=0,
+    )
+    class_df = pd.DataFrame(report).T.loc[LABELS, ["precision", "recall", "f1-score", "support"]].round(3)
+    st.dataframe(class_df, width='stretch')
 
 
 # ===========================================================================
@@ -546,12 +907,10 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
-# --- Masthead ---
+# --- Masthead (shown once, small) ---
 st.markdown(
     "<div class='masthead'><h1>Book Reviews Intelligence</h1>"
-    "<div class='sub'>Helping independent bookshops decide which titles to stock &mdash; "
-    "a clear reading of what thousands of readers actually think about each book, "
-    "so limited shelf space goes to the titles worth featuring.</div></div>",
+    "<div class='sub'>Helping independent bookshops decide which titles to stock.</div></div>",
     unsafe_allow_html=True,
 )
 
@@ -560,7 +919,10 @@ book_sent = data["sentiment"][data["sentiment"].title_id == title_id]
 overall_net = net_sentiment(book_sent.loc[book_sent.aspect == "overall", "sentiment_label"])
 book_reviews = data["reviews"][data["reviews"].title_id == title_id]
 
-st.markdown(f"<h2 style='font-style:italic;margin-bottom:.2rem;'>{title}</h2>", unsafe_allow_html=True)
+# --- Persistent compact header: title, KPIs, verdict, filter -- shown
+# above the view branch below, so it never has to be repeated per view. ---
+st.markdown(f"<div class='book-title'>{title}</div>", unsafe_allow_html=True)
+
 k1, k2, k3, k4 = st.columns(4)
 k1.metric(
     "Reviews read", f"{int(row.review_count):,}",
@@ -589,32 +951,6 @@ k4.metric(
     ),
 )
 
-# --- Review filter -- everything below this point that can respond to it does ---
-st.markdown("<hr style='margin:1.4rem 0 .6rem;'>", unsafe_allow_html=True)
-f1, f2 = st.columns([2, 3])
-with f1:
-    bucket = st.radio("Filter reviews by rating", STAR_BUCKETS, horizontal=True, label_visibility="collapsed")
-mask = bucket_mask(book_reviews, bucket)
-subset_review_ids = frozenset(book_reviews.loc[mask, "review_id"])
-subset_size = len(subset_review_ids)
-with f2:
-    st.markdown(
-        f"<div class='filter-banner'>Showing <b>{subset_size:,}</b> of {int(row.review_count):,} reviews "
-        f"({subset_size / row.review_count:.0%}) &mdash; <b>{bucket}</b>. The KPIs above are always "
-        "whole-book; the aspect chart, themes, and quotes below reflect this filter.</div>",
-        unsafe_allow_html=True,
-    )
-THIN_FILTER_FLOOR = 30
-filter_is_thin = 0 < subset_size < THIN_FILTER_FLOOR
-
-# --- The staff pick ---
-chapter("I", "The bookseller's brief")
-st.markdown(
-    f"<div style='color:{MUTED};font-style:italic;margin-bottom:.6rem;'>"
-    "Written by ChatGPT (GPT-4o-mini) from the reader-review analysis below &mdash; "
-    "not a human review, and every point drawn from the numbers in this page.</div>",
-    unsafe_allow_html=True,
-)
 neg_count = negative_content_aspect_count(data["sentiment"], title_id)
 verdict_result = calculate_stock_verdict(
     rating_mean=float(row.rating_mean),
@@ -623,181 +959,37 @@ verdict_result = calculate_stock_verdict(
     rating_std=float(row.rating_std),
     negative_content_aspect_count=neg_count,
 )
+factor_rows = verdict_factor_rows(
+    rating_mean=float(row.rating_mean),
+    review_count=int(row.review_count),
+    overall_net_sentiment=overall_net,
+    rating_std=float(row.rating_std),
+    negative_content_aspect_count=neg_count,
+)
+st.markdown(render_verdict_card(verdict_result, factor_rows), unsafe_allow_html=True)
 
-left, right = st.columns([3, 2], gap="large")
-with left:
-    if data["reports"] is not None and (data["reports"].title_id == title_id).any():
-        body = data["reports"].loc[data["reports"].title_id == title_id, "report"].iloc[0]
-    else:
-        # Deterministic fallback -- no pre-generated row for this title (a
-        # new title added since llm_report.py last ran, or the API was
-        # unavailable at generation time). Reuses the exact same
-        # context-building logic as the offline generator, so the fallback
-        # brief is built from the same facts, just without the LLM's prose.
-        context = build_book_context(
-            title_id, data["sentiment"], data["keybert"], data["entities"],
-            data["stats"], data["book_meta"],
-        )
-        body = build_fallback_brief(context)
-
-    # Render as uniform paragraphs: strip any markdown emphasis the LLM used
-    # so the brief reads at one consistent size/weight throughout.
-    paras = [re.sub(r"[*#`]+", "", p).strip() for p in body.split("\n") if p.strip()]
-    html = "".join(f"<p>{p}</p>" for p in paras)
-    st.markdown(f"<div class='brief'>{html}</div>", unsafe_allow_html=True)
-
-    good = "good" if verdict_result["verdict"] in POSITIVE_VERDICTS else ""
-    st.markdown(
-        f"<div class='stamp {good}'>Verdict — {verdict_result['verdict']}</div>"
-        f"<div style='color:{MUTED};font-size:.85rem;font-style:italic;margin-top:.35rem;'>"
-        "Based on rating, review volume, sentiment strength and reader disagreement.</div>"
-        + verdict_scale_html(verdict_result["verdict"]),
-        unsafe_allow_html=True,
-    )
-    with st.expander("Why this verdict?"):
-        st.caption(
-            "A decision heuristic for a shop with limited shelf space, not an objective "
-            "judgement of literary merit -- the same fixed rule applied to every title, "
-            "not tuned per book."
-        )
-        for reason in verdict_result["reasons"]:
-            st.markdown(f"- {reason}")
-with right:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;margin-bottom:.3rem;'>Where approval turns to reservation</div>", unsafe_allow_html=True)
-    aspects_here = (
-        aspect_table(data["sentiment"], title_id) if bucket == "All reviews"
-        else filtered_aspect_table(data["sentiment"], subset_review_ids, title_id)
-    )
-    if aspects_here["mentions"].ge(MIN_ASPECT_SUPPORT).any():
-        st.altair_chart(sentiment_chart(aspects_here), width='stretch')
-    else:
-        st.markdown(
-            "<div class='empty-state'>Not enough tagged sentences in this filter to show "
-            "reliable aspect sentiment.</div>", unsafe_allow_html=True,
-        )
-    st.caption(
-        "Each bar is net sentiment for that aspect: the % of tagged sentences read as positive "
-        "('approval') minus the % read as negative ('reservation'), on a −100 to +100 scale, with "
-        "zero at the vertical line. Only aspects with enough tagged sentences to trust "
-        f"(at least {MIN_ASPECT_SUPPORT}) are shown -- the same floor the brief on the left uses -- "
-        "so a title can show fewer than six bars, and this chart never disagrees with what the "
-        "brief says about which aspects are reliable."
-        + (f" This view reflects the **{bucket}** filter above." if bucket != "All reviews" else "")
-    )
-
-# --- Themes + characters ---
-chapter("II", "The words readers use")
-if bucket != "All reviews":
-    st.caption(f"Reflects the **{bucket}** filter above.")
-c1, c2 = st.columns(2, gap="large")
-with c1:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Themes &amp; phrases (KeyBERT)</div>", unsafe_allow_html=True)
-    kb = (
-        data["keybert"][data["keybert"].title_id == title_id] if bucket == "All reviews"
-        else filtered_keybert_terms(data["keywords_per_review"], subset_review_ids, title_id, title_author_map)
-    )
-    if len(kb):
-        freqs = dict(zip(kb["term"], kb["score"].clip(lower=0.01)))
-        st.image(wordcloud_png(freqs), width='stretch')
-    else:
-        st.markdown("<div class='empty-state'>No themes surfaced in this filter.</div>", unsafe_allow_html=True)
-with c2:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Cast &amp; places (spaCy NER), grouped by type</div>", unsafe_allow_html=True)
-    ent = (
-        data["entities"][data["entities"].title_id == title_id] if bucket == "All reviews"
-        else filtered_entities(data["entities_raw"], subset_review_ids, title_id, title_author_map)
-    )
-    if len(ent):
-        st.altair_chart(entity_bar_chart(ent), width='stretch')
-    else:
-        st.markdown("<div class='empty-state'>No named entities surfaced in this filter.</div>", unsafe_allow_html=True)
-    st.caption("Mention count shows how often readers name something -- not whether they liked it. Pair with the sentiment chart, not read alone.")
-
-# --- Two ways of reading (TF-IDF vs KeyBERT) ---
-chapter("III", "Two ways of reading the same shelf")
+bucket = st.radio("Review lens", STAR_BUCKETS, horizontal=True, key="bucket_radio")
+mask = bucket_mask(book_reviews, bucket)
+subset_review_ids = frozenset(book_reviews.loc[mask, "review_id"])
+subset_size = len(subset_review_ids)
 st.markdown(
-    f"<div style='color:{MUTED};font-style:italic;margin-bottom:.4rem;'>"
-    "TF-IDF highlights distinctive vocabulary, while KeyBERT aims to preserve meaningful phrases "
-    "&mdash; the same reviews, two lenses, deliberately kept different rather than converging on "
-    "the same short list of generic words.</div>",
+    f"<div class='compact-caption'>Analysing <b>{subset_size:,}</b> of {int(row.review_count):,} reviews "
+    f"({subset_size / row.review_count:.0%}). Whole-book KPIs remain fixed; aspects, themes and quotes "
+    "below reflect this filter.</div>",
     unsafe_allow_html=True,
 )
-if bucket == "All reviews":
-    tfidf = data["tfidf"][data["tfidf"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
-    keybert = data["keybert"][data["keybert"].title_id == title_id].sort_values("rank").head(10)["term"].tolist()
+
+st.markdown("<hr style='margin:.2rem 0 .8rem;'>", unsafe_allow_html=True)
+nav_view = st.radio("Navigate", NAV_VIEWS, horizontal=True, label_visibility="collapsed", key="nav_view")
+st.markdown(f"<hr style='margin:.3rem 0 1rem;border-color:{RULE};'>", unsafe_allow_html=True)
+
+if nav_view == "Overview":
+    render_overview(data, title_id, bucket, subset_review_ids, verdict_result, factor_rows, neg_count)
+elif nav_view == "Reader language":
+    render_reader_language(data, title_id, bucket, subset_review_ids, title_author_map)
+elif nav_view == "Review voices":
+    render_review_voices(data, title_id, bucket, subset_review_ids, book_reviews, row)
 else:
-    tfidf = filtered_tfidf_terms(data["reviews"], subset_review_ids, title_id, title_author_map).sort_values("rank")["term"].tolist()
-    keybert = filtered_keybert_terms(data["keywords_per_review"], subset_review_ids, title_id, title_author_map).sort_values("rank")["term"].tolist()
-    st.caption(f"Reflects the **{bucket}** filter above.")
-t1, t2 = st.columns(2, gap="large")
-t1.markdown(f"**TF-IDF** &nbsp;<span style='color:{MUTED}'>· corpus-relative, transparent</span>", unsafe_allow_html=True)
-t1.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in tfidf) or f"<span class='empty-state'>No distinctive terms in this filter.</span>", unsafe_allow_html=True)
-t2.markdown(f"**KeyBERT** &nbsp;<span style='color:{MUTED}'>· richer, meaningful phrases</span>", unsafe_allow_html=True)
-t2.markdown("<br>".join(f"<span style='font-size:1.1rem'>{w}</span>" for w in keybert) or f"<span class='empty-state'>No themes surfaced in this filter.</span>", unsafe_allow_html=True)
-
-# --- Voices + ratings ledger ---
-chapter("IV", "Voices & the ledger")
-v1, v2 = st.columns([3, 2], gap="large")
-with v1:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>Voices from the reviews, by aspect</div>", unsafe_allow_html=True)
-    if bucket != "All reviews":
-        st.caption(f"Reflects the **{bucket}** filter above.")
-    book_sentences = data["sentence_aspects"][
-        (data["sentence_aspects"].title_id == title_id) & (data["sentence_aspects"].review_id.isin(subset_review_ids))
-    ]
-    tabs = st.tabs([ASPECT_LABEL[a] for a in CONTENT_ASPECTS])
-    for aspect, tab in zip(CONTENT_ASPECTS, tabs):
-        with tab:
-            quotes = book_sentences.loc[book_sentences.aspect == aspect, "sentence_text"].dropna()
-            quotes = quotes[quotes.str.len() > 15].drop_duplicates()
-            if quotes.empty:
-                st.markdown(
-                    "<div class='empty-state'>No quotations tagged for this aspect in the current filter.</div>",
-                    unsafe_allow_html=True,
-                )
-            else:
-                for txt in quotes.sample(min(3, len(quotes)), random_state=7):
-                    snippet = txt.strip()[:220].rsplit(" ", 1)[0]
-                    st.markdown(f"<div class='voice'>“{snippet}…”</div>", unsafe_allow_html=True)
-with v2:
-    st.markdown(f"<div style='color:{MUTED};font-style:italic;'>How the stars fell (whole book)</div>", unsafe_allow_html=True)
-    st.altair_chart(rating_chart(book_reviews["rating"]), width='stretch')
-    five_star_share = (book_reviews["rating"] == 5).mean()
-    st.caption(
-        f"{int(row.review_count):,} reviews in total; {five_star_share:.0%} are five-star. "
-        "Always the whole-book distribution, not the filter above, so it stays a stable reference "
-        "point regardless of which subset is being examined elsewhere on the page."
-    )
-
-# --- The measure of the machine (evaluation) ---
-chapter("V", "The measure of the machine")
-with st.expander("How faithfully does the sentiment model read the stars?", expanded=True):
-    from evaluation import rating_to_label
-
-    gold = data["reviews"][["review_id", "rating"]].copy()
-    gold["gold"] = gold["rating"].map(rating_to_label)
-    pred = data["sentiment"][data["sentiment"].aspect == "overall"][["review_id", "sentiment_label"]]
-    merged = gold.merge(pred, on="review_id", how="inner")
-
-    from sklearn.metrics import f1_score
-
-    maj = merged["gold"].mode()[0]
-    base_f1 = f1_score(merged["gold"], [maj] * len(merged), labels=LABELS, average="macro", zero_division=0)
-    model_f1 = f1_score(merged["gold"], merged["sentiment_label"], labels=LABELS, average="macro", zero_division=0)
-    acc = (merged["gold"] == merged["sentiment_label"]).mean()
-
-    m1, m2, m3 = st.columns(3)
-    m1.metric("Accuracy", f"{acc:.1%}")
-    m2.metric("Macro-F1", f"{model_f1:.3f}", f"{model_f1 - base_f1:+.3f} vs baseline")
-    m3.metric("Baseline macro-F1", f"{base_f1:.3f}")
-    st.markdown(
-        f"<div style='color:{BODY};font-style:italic;'>Ground truth is the star rating itself "
-        f"(4–5★ approval, 3★ neutral, 1–2★ reservation), across {len(merged):,} reviews. The shelf "
-        "leans ~82% positive, so guessing 'positive' every time scores well on accuracy while learning "
-        "nothing — the model earns its keep on macro-F1, the honest measure.</div>",
-        unsafe_allow_html=True,
-    )
-    matrix = merged.groupby(["gold", "sentiment_label"]).size().reset_index(name="n")
-    st.altair_chart(confusion_chart(matrix), width='stretch')
+    render_model_quality(data)
 
 st.markdown(f"<div style='text-align:center;color:{MUTED};font-style:italic;margin-top:2rem;border-top:1px solid {RULE};padding-top:1rem;'>Book Reviews Intelligence · an NLP reading of reader sentiment</div>", unsafe_allow_html=True)

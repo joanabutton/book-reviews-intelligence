@@ -1,61 +1,61 @@
 title_id,mention_count,entity_text,entity_type,type_group
 22d4716bc6cf,167,Narnia,GPE,Places
-22d4716bc6cf,109,Aslan,PERSON,People
-22d4716bc6cf,96,Lucy,PERSON,People
-22d4716bc6cf,83,Peter,PERSON,People
-22d4716bc6cf,78,Susan,PERSON,People
-22d4716bc6cf,36,Chronicles of Narnia,ORG,Other
+22d4716bc6cf,112,Lucy Pevensie,PERSON,People
+22d4716bc6cf,110,Will Aslan,PERSON,People
+22d4716bc6cf,85,Peter Pan,PERSON,People
+22d4716bc6cf,39,Chronicles of Narnia,ORG,Works / institutions
 22d4716bc6cf,35,London,GPE,Places
+22d4716bc6cf,32,Jesus Christ,PERSON,People
 22d4716bc6cf,23,Nephew,PERSON,People
-22d4716bc6cf,21,Jesus,PERSON,People
 22d4716bc6cf,21,Tumnus,PERSON,People
-367bfeb5ade8,259,Hobbit,ORG,Other
-367bfeb5ade8,236,LOTR,ORG,Other
-367bfeb5ade8,156,Middle Earth,LOC,Places
-367bfeb5ade8,144,Frodo,ORG,Other
-367bfeb5ade8,81,Middle-Earth,LOC,Places
-367bfeb5ade8,69,Alan Lee,PERSON,People
+22d4716bc6cf,21,Edmund Pevensie,PERSON,People
+367bfeb5ade8,166,early Middle Earth,LOC,Places
+367bfeb5ade8,56,Hobbits Merry,PERSON,People
 367bfeb5ade8,52,Bilbo,GPE,Places
-367bfeb5ade8,44,Tolkein,PERSON,People
+367bfeb5ade8,50,Peter Jackson Trilogy,PERSON,People
+367bfeb5ade8,48,J.R.R. Tolkein,PERSON,People
 367bfeb5ade8,42,Legolas,PERSON,People
-367bfeb5ade8,39,Mordor,ORG,Other
-4024506ccb34,43,Disney,ORG,Other
-4024506ccb34,25,Queen of Hearts,WORK_OF_ART,Other
-4024506ccb34,17,Mad Hatter,WORK_OF_ART,Other
-4024506ccb34,11,Camille Rose Garcia,PERSON,People
-4024506ccb34,11,Caterpillar,ORG,Other
+367bfeb5ade8,41,Rob Inglis,PERSON,People
+367bfeb5ade8,40,Frodo Baggins,PERSON,People
+367bfeb5ade8,40,Gollum reach Mordor,ORG,Works / institutions
+367bfeb5ade8,37,Shire Calendar,PERSON,People
+4024506ccb34,43,Disney,ORG,Works / institutions
+4024506ccb34,26,Queen of Hearts,WORK_OF_ART,Works / institutions
+4024506ccb34,17,Mad Hatter,WORK_OF_ART,Works / institutions
+4024506ccb34,14,Camille Rose Garcia,PERSON,People
+4024506ccb34,12,Through the Looking Glass,WORK_OF_ART,Works / institutions
 4024506ccb34,11,Cheshire Cat,LOC,Places
+4024506ccb34,11,Caterpillar,ORG,Works / institutions
+4024506ccb34,10,John Tenniel,PERSON,People
 4024506ccb34,10,Duchess,LOC,Places
 4024506ccb34,10,Jim Dale,PERSON,People
-4024506ccb34,10,John Tenniel,PERSON,People
-4024506ccb34,10,Tenniel,ORG,Other
 606ec6f46d80,305,Brienne,GPE,Places
-606ec6f46d80,213,Cersei,PERSON,People
-606ec6f46d80,174,Arya,PERSON,People
-606ec6f46d80,170,Jaime,ORG,Other
-606ec6f46d80,157,Sansa,PERSON,People
-606ec6f46d80,147,Westeros,ORG,Other
-606ec6f46d80,112,Dorne,PERSON,People
-606ec6f46d80,91,Jon Snow,PERSON,People
-606ec6f46d80,89,Dance with Dragons,ORG,Other
-606ec6f46d80,86,Thrones,ORG,Other
-a5282a255ff3,77,Dorothy,PERSON,People
+606ec6f46d80,261,Cersei Lannister,PERSON,People
+606ec6f46d80,230,Sansa Stark,PERSON,People
+606ec6f46d80,191,Arya Stark,PERSON,People
+606ec6f46d80,170,Jaime,ORG,Works / institutions
+606ec6f46d80,136,Dance with Dragons,ORG,Works / institutions
+606ec6f46d80,113,Dorne POV's,PERSON,People
+606ec6f46d80,97,Robert Jordan Disease,PERSON,People
+606ec6f46d80,96,Jon Snow,PERSON,People
+606ec6f46d80,89,Maester Samwell Tarly,PERSON,People
+a5282a255ff3,81,Dorothy Gale,PERSON,People
+a5282a255ff3,33,Cowardly Lion,ORG,Works / institutions
 a5282a255ff3,26,Kansas,GPE,Places
 a5282a255ff3,20,Emerald City,GPE,Places
-a5282a255ff3,19,Cowardly Lion,ORG,Other
 a5282a255ff3,15,Toto,PERSON,People
-a5282a255ff3,14,Lion,ORG,Other
 a5282a255ff3,14,Tin Woodman,PERSON,People
-a5282a255ff3,13,Judy Garland,PERSON,People
+a5282a255ff3,14,Judy Garland,PERSON,People
 a5282a255ff3,13,Scarecrow,LOC,Places
 a5282a255ff3,11,China,GPE,Places
-de33e994c1d8,317,Hogwarts,PERSON,People
+a5282a255ff3,9,Munchkins,PERSON,People
 de33e994c1d8,213,Hagrid,GPE,Places
-de33e994c1d8,153,Hermione,PERSON,People
-de33e994c1d8,133,Wizardry,ORG,Other
-de33e994c1d8,122,Dudley,PERSON,People
-de33e994c1d8,110,Hogwarts School of Witchcraft,ORG,Other
+de33e994c1d8,207,Hermione Granger,PERSON,People
+de33e994c1d8,132,Cousin Dudley Dursley,PERSON,People
+de33e994c1d8,114,Uncle Vernon,PERSON,People
 de33e994c1d8,109,Dursleys,PERSON,People
-de33e994c1d8,86,Quidditch,PERSON,People
-de33e994c1d8,78,Dumbledore,PERSON,People
-de33e994c1d8,76,Jim Dale,PERSON,People
+de33e994c1d8,93,Jim Dale,PERSON,People
+de33e994c1d8,88,Quidditch,PERSON,People
+de33e994c1d8,72,Dursley,GPE,Places
+de33e994c1d8,72,Draco Malfoy,ORG,Works / institutions
+de33e994c1d8,71,Profesor Snape,ORG,Works / institutions
