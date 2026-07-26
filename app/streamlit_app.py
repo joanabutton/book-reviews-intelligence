@@ -39,6 +39,7 @@ sys.path.insert(0, str(REPO / "src"))
 from llm_report import (
     CONTENT_ASPECTS,
     MIN_ASPECT_SUPPORT,
+    VERDICT_ORDER,
     build_book_context,
     build_fallback_brief,
     calculate_stock_verdict,
@@ -164,7 +165,19 @@ def wordcloud_png(freqs: dict, width: int = 640, height: int = 320, seed: int = 
 
 # --- Charts ---------------------------------------------------------------
 def sentiment_chart(df: pd.DataFrame):
-    df = df[df.mentions > 0].copy()
+    """
+    Only plots aspects with >= MIN_ASPECT_SUPPORT tagged sentences -- the
+    SAME evidence floor build_book_context() uses to decide what belongs
+    in the bookseller's brief. Before this filter, a low-mention aspect
+    (e.g. Wizard of Oz's pacing, tagged in only 5 sentences) could show a
+    large net score here purely from a handful of ambiguous sentences,
+    while the brief correctly omitted it as too little evidence to trust
+    -- the chart and the brief would then visibly contradict each other
+    for the same book. Matching the floor means a book can show fewer
+    than six bars; that is the correct, honest behaviour, not a bug --
+    see the caption below the chart.
+    """
+    df = df[df.mentions >= MIN_ASPECT_SUPPORT].copy()
     df["mood"] = df["net"].apply(lambda v: "approval" if v >= 0 else "reservation")
     base = alt.Chart(df).encode(
         y=alt.Y("aspect:N", sort=[ASPECT_LABEL[a] for a in ASPECT_ORDER], title=None,
@@ -238,6 +251,9 @@ def inject_css():
         color:{RESERVE}; font-family:'Playfair Display',serif; font-weight:700; letter-spacing:1.5px;
         text-transform:uppercase; font-size:.9rem; transform:rotate(-3deg); border-radius:4px; opacity:.85; }}
       .stamp.good {{ border-color:{APPROVAL}; color:{APPROVAL}; }}
+      .verdict-scale {{ margin-top:.6rem; font-size:.82rem; color:{MUTED}; letter-spacing:.2px; }}
+      .verdict-scale .sep {{ color:{RULE}; margin:0 .3rem; }}
+      .verdict-scale .tier.selected {{ color:{INK}; font-weight:700; border-bottom:2px solid {LEATHER}; padding-bottom:1px; }}
       [data-testid="stMetricValue"] {{ font-family:'Playfair Display',serif; color:{INK}; }}
       [data-testid="stMetricLabel"] {{ color:{MUTED}; }}
       blockquote, .voice {{ font-style:italic; color:{BODY}; border-left:2px solid {GILT};
@@ -248,6 +264,21 @@ def inject_css():
 
 def chapter(n: str, title: str):
     st.markdown(f"<div class='chapter'><span class='n'>{n}</span>{title}</div>", unsafe_allow_html=True)
+
+
+def verdict_scale_html(selected: str) -> str:
+    """
+    All five possible verdicts in canonical order, with the one chosen
+    for this book bolded and underlined -- so a reader sees where this
+    title sits on the full scale, not just an isolated label with no
+    sense of the other four options it wasn't given.
+    """
+    parts = []
+    for tier in VERDICT_ORDER:
+        cls = "tier selected" if tier == selected else "tier"
+        parts.append(f"<span class='{cls}'>{tier}</span>")
+    separator = "<span class='sep'>&rsaquo;</span>"
+    return f"<div class='verdict-scale'>{separator.join(parts)}</div>"
 
 
 # ===========================================================================
@@ -361,7 +392,8 @@ with left:
     st.markdown(
         f"<div class='stamp {good}'>Verdict — {verdict_result['verdict']}</div>"
         f"<div style='color:{MUTED};font-size:.85rem;font-style:italic;margin-top:.35rem;'>"
-        "Based on rating, review volume, sentiment strength and reader disagreement.</div>",
+        "Based on rating, review volume, sentiment strength and reader disagreement.</div>"
+        + verdict_scale_html(verdict_result["verdict"]),
         unsafe_allow_html=True,
     )
     with st.expander("Why this verdict?"):
@@ -375,6 +407,14 @@ with left:
 with right:
     st.markdown(f"<div style='color:{MUTED};font-style:italic;margin-bottom:.3rem;'>Where approval turns to reservation</div>", unsafe_allow_html=True)
     st.altair_chart(sentiment_chart(aspect_table(data["sentiment"], title_id)), width='stretch')
+    st.caption(
+        "Each bar is net sentiment for that aspect: the % of tagged sentences read as positive "
+        "('approval') minus the % read as negative ('reservation'), on a −100 to +100 scale, with "
+        "zero at the vertical line. Only aspects with enough tagged sentences to trust "
+        f"(at least {MIN_ASPECT_SUPPORT}) are shown -- the same floor the brief on the left uses -- "
+        "so a title can show fewer than six bars, and this chart never disagrees with what the "
+        "brief says about which aspects are reliable."
+    )
 
 # --- Themes + characters (word clouds) ---
 chapter("II", "The words readers use")

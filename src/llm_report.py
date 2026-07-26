@@ -82,6 +82,19 @@ MIN_ASPECT_SUPPORT = 15
 
 TARGET_WORDS = (120, 180)  # the brief's requested length, min/max
 
+# The five verdicts calculate_stock_verdict() can return, in order from
+# most to least confident -- the canonical order for displaying all five
+# alongside whichever one was actually selected for a given book, so a
+# reader can see where this title sits on the full scale, not just an
+# isolated label.
+VERDICT_ORDER = [
+    "Feature prominently",
+    "Stock confidently",
+    "Stock selectively",
+    "Monitor reader response",
+    "Low stocking priority",
+]
+
 
 def _net_sentiment(labels: pd.Series) -> int:
     """Net sentiment as a percentage: %positive - %negative, rounded to an int."""
