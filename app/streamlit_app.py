@@ -399,18 +399,35 @@ def entity_bar_chart(entities: pd.DataFrame):
     spelling matters for a name; a cloud's size-by-frequency layout
     doesn't), grouped by type (People / Places / Other) per the request
     to organise entities by useful type rather than one flat list.
+
+    Two Vega-Lite defaults fought against this chart and had to be
+    turned off explicitly:
+    - A fixed pixel `height` on mark_bar doesn't guarantee a gap between
+      bars -- the actual band step comes from the Y scale, and a bar
+      whose own height nearly fills that step reads as one continuous
+      block (a histogram) once rendered at Streamlit's container width.
+      Fixed by controlling the gap directly via the band scale's
+      paddingInner/paddingOuter instead of the mark's own height.
+    - Vega-Lite hides axis labels it estimates would overlap by default
+      (`labelOverlap` is on), which silently dropped some entity names
+      rather than showing them squeezed. `labelOverlap=False` forces
+      every bar's label to render; `labelLimit` stops long names like
+      "Hogwarts School of Witchcraft" being truncated to "…" instead.
     """
     df = entities.copy()
     df["order"] = df["type_group"].map({"People": 0, "Places": 1, "Other": 2}).fillna(3)
     df = df.sort_values(["order", "mention_count"], ascending=[True, False])
     label_order = df["entity_text"].tolist()
 
+    row_height = 32  # generous per-entity band height so no label ever needs hiding
     return (
         alt.Chart(df)
-        .mark_bar(cornerRadius=2, height=14)
+        .mark_bar(cornerRadius=2)
         .encode(
             y=alt.Y("entity_text:N", sort=label_order, title=None,
-                    axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=13)),
+                    scale=alt.Scale(paddingInner=0.4, paddingOuter=0.2),
+                    axis=alt.Axis(labelFont="Georgia, serif", labelColor=BODY, labelFontSize=13,
+                                  labelOverlap=False, labelLimit=240)),
             x=alt.X("mention_count:Q", title="Mentions",
                     axis=alt.Axis(labelFont="Georgia, serif", titleFont="Georgia, serif", labelColor=MUTED, titleColor=MUTED, grid=False)),
             color=alt.Color("type_group:N", scale=alt.Scale(domain=list(TYPE_GROUP_COLOR), range=list(TYPE_GROUP_COLOR.values())),
@@ -418,7 +435,7 @@ def entity_bar_chart(entities: pd.DataFrame):
             tooltip=[alt.Tooltip("entity_text:N", title="Entity"), alt.Tooltip("type_group:N", title="Type"),
                      alt.Tooltip("mention_count:Q", title="Mentions", format=",")],
         )
-        .properties(height=max(160, 26 * len(df)), background=PARCHMENT)
+        .properties(height=max(220, row_height * len(df)), background=PARCHMENT)
         .configure_view(strokeWidth=0)
     )
 
